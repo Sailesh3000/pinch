@@ -27,6 +27,9 @@ interface CategoryDao {
     @Query("UPDATE categories SET usage_count = usage_count + 1 WHERE id = :categoryId")
     suspend fun incrementUsage(categoryId: Long)
 
+    @Query("UPDATE categories SET icon_key = :iconKey, color_hex = :colorHex WHERE id = :categoryId")
+    suspend fun updateAppearance(categoryId: Long, iconKey: String, colorHex: String)
+
     @Query("DELETE FROM categories")
     suspend fun deleteAll()
 }

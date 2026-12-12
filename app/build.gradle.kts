@@ -31,11 +31,14 @@ android {
         applicationId = "com.sailesh.pinch"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
+        versionCode = 19
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a")
+            // Local UI checks on an x86_64 emulator: ./gradlew assembleDebug -PemulatorAbi
+            // Never set for Play builds (the AI model only targets arm64).
+            if (project.hasProperty("emulatorAbi")) abiFilters += "x86_64"
         }
         // Sentry DSN — set a real value before shipping. Empty string disables
         // crash reporting entirely (Sentry init is skipped when blank).
@@ -45,6 +48,7 @@ android {
         // Release overrides below with real IDs from the AdMob console.
         manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
         buildConfigField("String", "BANNER_AD_UNIT_ID", "\"ca-app-pub-3940256099942544/9214589741\"")
+        buildConfigField("String", "REWARDED_AD_UNIT_ID", "\"ca-app-pub-3940256099942544/5224354917\"")
     }
 
     signingConfigs {
@@ -77,6 +81,7 @@ android {
             // Real AdMob IDs (account pub-8592443087354039). Debug keeps Google test IDs.
             manifestPlaceholders["admobAppId"] = "ca-app-pub-8592443087354039~5213551111"
             buildConfigField("String", "BANNER_AD_UNIT_ID", "\"ca-app-pub-8592443087354039/9414051973\"")
+            buildConfigField("String", "REWARDED_AD_UNIT_ID", "\"ca-app-pub-8592443087354039/4114173545\"")
         }
         debug {
             isMinifyEnabled = false

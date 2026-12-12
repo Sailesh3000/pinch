@@ -24,6 +24,9 @@ class CategoryRepository @Inject constructor(
 
     suspend fun incrementUsage(categoryId: Long) = categoryDao.incrementUsage(categoryId)
 
+    suspend fun updateAppearance(categoryId: Long, iconKey: String, colorHex: String) =
+        categoryDao.updateAppearance(categoryId, iconKey, colorHex)
+
     /**
      * Resolve the DB id for an extracted category name. Falls back to the
      * "Uncategorized" category (creating it on demand if absent).

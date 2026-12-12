@@ -24,6 +24,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.IosShare
@@ -79,6 +82,7 @@ private const val TERMS_OF_SERVICE_URL =
 fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
     adsViewModel: AdsViewModel = hiltViewModel(),
+    onOpenCategoryThemes: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val adPrivacyOptionsRequired by adsViewModel.privacyOptionsRequired.collectAsStateWithLifecycle()
@@ -206,6 +210,9 @@ fun SettingsScreen(
                     onExport = { exportLauncher.launch("pinch_transactions.csv") },
                 )
             }
+
+            // Category themes (rewarded unlock)
+            item { CategoryThemesCard(onClick = onOpenCategoryThemes) }
 
             // Monitored Packages Section
             item {
@@ -572,6 +579,51 @@ private fun DataManagementCard(
                     color = if (result.success) PinchTeal else Coral,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CategoryThemesCard(onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MintGlow),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Palette,
+                    contentDescription = null,
+                    tint = PinchTeal,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Category themes",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                    text = "Pick your own colours and icons.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

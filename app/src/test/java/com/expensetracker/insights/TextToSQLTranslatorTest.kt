@@ -30,6 +30,12 @@ class TextToSQLTranslatorTest {
         override suspend fun maxDebitBetween(start: Long, end: Long) =
             debits.filter { it.timestamp in start..end }.maxOfOrNull { it.amount } ?: 0.0
 
+        override suspend fun monthlyTotalsBetween(start: Long, end: Long) =
+            emptyList<com.expensetracker.core.database.dao.TransactionDao.MonthlySpend>()
+        override suspend fun largestDebitBetween(start: Long, end: Long):
+            com.expensetracker.core.database.dao.TransactionDao.LargestDebit? = null
+        override suspend fun yearsWithData() = emptyList<Int>()
+
         // Stubs for unused methods
         override suspend fun insert(entity: com.expensetracker.core.database.entity.TransactionEntity) = 0L
         override fun observeAll() = kotlinx.coroutines.flow.MutableStateFlow(emptyList<com.expensetracker.core.database.dao.TransactionWithCategory>())
@@ -62,6 +68,7 @@ class TextToSQLTranslatorTest {
         override suspend fun getByName(name: String) = null
         override suspend fun insertAll(entities: List<com.expensetracker.core.database.entity.CategoryEntity>) {}
         override suspend fun incrementUsage(categoryId: Long) {}
+        override suspend fun updateAppearance(categoryId: Long, iconKey: String, colorHex: String) {}
         override suspend fun deleteAll() {}
     }
 

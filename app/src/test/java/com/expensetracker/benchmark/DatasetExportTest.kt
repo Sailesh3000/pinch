@@ -20,6 +20,7 @@ import java.io.File
  * MediaPipe model to fail in production.
  *
  * Run via: gradlew testDebugUnitTest --tests "*.DatasetExportTest"
+ * Output: app/build/sft/sft_dataset_minimal.jsonl
  * Re-run whenever BenchmarkCorpus gains new samples, to keep the training
  * set in sync — this is now an iterate-and-retrain loop, not a one-off.
  */
@@ -33,9 +34,11 @@ class DatasetExportTest {
 
     @Test
     fun exportSftDataset() {
-        val outFile = File(
-            """C:\Users\Sailesh\AppData\Local\Temp\claude\C--My-Agentic-Projects-expense-tracker\edfd3b39-b144-4d8f-a341-8075d4ed3cce\scratchpad\sft_dataset_minimal.jsonl"""
-        )
+        // Unit tests run with the module dir (app/) as working directory, so this
+        // lands in app/build/sft/ - gitignored, and it survives across sessions
+        // unlike the temp scratchpad this used to point at.
+        val outFile = File("build/sft/sft_dataset_minimal.jsonl").absoluteFile
+        outFile.parentFile?.mkdirs()
         val json = Json { prettyPrint = false }
         outFile.bufferedWriter().use { writer ->
             for (sample in BenchmarkCorpus.samples) {

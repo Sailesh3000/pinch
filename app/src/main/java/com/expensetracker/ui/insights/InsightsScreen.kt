@@ -2,6 +2,7 @@ package com.expensetracker.ui.insights
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Storefront
@@ -70,6 +73,7 @@ fun InsightsScreen(
      * card on this screen silently did nothing.
      */
     onNavigateToHome: () -> Unit,
+    onOpenWrapped: () -> Unit = {},
 ) {
     val onDeepLink: (DeepLinkType, String) -> Unit = { type, value ->
         viewModel.requestDeepLink(type, value)
@@ -116,6 +120,8 @@ fun InsightsScreen(
             contentPadding = PaddingValues(bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            item { WrappedEntryCard(onClick = onOpenWrapped) }
+
             // AI Insight narrative card
             state.spendingNarrative?.let { narrative ->
                 item {
@@ -533,6 +539,40 @@ private fun SubscriptionRow(sub: SubscriptionDetector.Subscription) {
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFont, fontWeight = FontWeight.Bold),
                 color = PinchTeal,
             )
+        }
+    }
+}
+
+@Composable
+private fun WrappedEntryCard(onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(listOf(ElectricMint, GradientTealStart, GradientTealEnd)))
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color.White)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Your Money Wrapped",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+                Text(
+                    "Your year in money, in one place",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.9f),
+                )
+            }
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
         }
     }
 }

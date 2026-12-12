@@ -316,6 +316,47 @@ interface TransactionDao {
         """
     )
     suspend fun maxDebitBetween(start: Long, end: Long): Double
+
+    /** Money Wrapped: debit totals per calendar month inside [start, end]. */
+    @Query(
+        """
+        SELECT strftime('%Y-%m', timestamp / 1000, 'unixepoch', 'localtime') AS month_label,
+               MIN(timestamp) AS month_start,
+               COALESCE(SUM(amount), 0.0) AS total_amount
+        FROM transactions
+        WHERE txn_type = 'DEBIT' AND timestamp >= :start AND timestamp <= :end
+        GROUP BY month_label
+        ORDER BY month_start ASC
+        """
+    )
+    suspend fun monthlyTotalsBetween(start: Long, end: Long): List<MonthlySpend>
+
+    data class LargestDebit(
+        @ColumnInfo(name = "merchant_name") val merchantName: String,
+        @ColumnInfo(name = "amount") val amount: Double,
+        @ColumnInfo(name = "timestamp") val timestamp: Long,
+    )
+
+    /** Money Wrapped: the single biggest debit in [start, end]. */
+    @Query(
+        """
+        SELECT merchant_name, amount, timestamp FROM transactions
+        WHERE txn_type = 'DEBIT' AND timestamp >= :start AND timestamp <= :end
+        ORDER BY amount DESC
+        LIMIT 1
+        """
+    )
+    suspend fun largestDebitBetween(start: Long, end: Long): LargestDebit?
+
+    /** Calendar years (local time) that contain at least one transaction, newest first. */
+    @Query(
+        """
+        SELECT DISTINCT CAST(strftime('%Y', timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) AS yr
+        FROM transactions
+        ORDER BY yr DESC
+        """
+    )
+    suspend fun yearsWithData(): List<Int>
 }
 
 data class RecurringMerchantRow(

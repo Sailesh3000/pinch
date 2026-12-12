@@ -25,6 +25,12 @@ class AnomalyDetectorTest {
         override suspend fun debitCountBetween(start: Long, end: Long) = 0
         override suspend fun maxDebitBetween(start: Long, end: Long) = 0.0
 
+        override suspend fun monthlyTotalsBetween(start: Long, end: Long) =
+            emptyList<com.expensetracker.core.database.dao.TransactionDao.MonthlySpend>()
+        override suspend fun largestDebitBetween(start: Long, end: Long):
+            com.expensetracker.core.database.dao.TransactionDao.LargestDebit? = null
+        override suspend fun yearsWithData() = emptyList<Int>()
+
         // Stubs
         override suspend fun insert(entity: com.expensetracker.core.database.entity.TransactionEntity) = 0L
         override fun observeAll() = kotlinx.coroutines.flow.MutableStateFlow(emptyList<com.expensetracker.core.database.dao.TransactionWithCategory>())

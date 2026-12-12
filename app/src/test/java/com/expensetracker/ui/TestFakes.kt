@@ -326,6 +326,12 @@ class FakeTransactionDao(
 
     override suspend fun maxDebitBetween(start: Long, end: Long): Double =
         inRangeDebits(start, end).maxOfOrNull { it.transaction.amount } ?: 0.0
+
+        override suspend fun monthlyTotalsBetween(start: Long, end: Long) =
+            emptyList<com.expensetracker.core.database.dao.TransactionDao.MonthlySpend>()
+        override suspend fun largestDebitBetween(start: Long, end: Long):
+            com.expensetracker.core.database.dao.TransactionDao.LargestDebit? = null
+        override suspend fun yearsWithData() = emptyList<Int>()
 }
 
 /** In-memory CategoryDao backed by [SampleData.categories]. */
@@ -343,6 +349,11 @@ class FakeCategoryDao(
 
     override suspend fun insertAll(entities: List<CategoryEntity>) {
         cats.addAll(entities)
+    }
+
+    override suspend fun updateAppearance(categoryId: Long, iconKey: String, colorHex: String) {
+        val idx = cats.indexOfFirst { it.id == categoryId }
+        if (idx >= 0) cats[idx] = cats[idx].copy(iconKey = iconKey, colorHex = colorHex)
     }
 
     override suspend fun incrementUsage(categoryId: Long) {

@@ -55,4 +55,10 @@ class FakeTransactionDaoForDecay : TransactionDao {
     override suspend fun totalDebitsBetween(start: Long, end: Long): Double = 0.0
     override suspend fun debitCountBetween(start: Long, end: Long): Int = 0
     override suspend fun maxDebitBetween(start: Long, end: Long): Double = 0.0
+
+        override suspend fun monthlyTotalsBetween(start: Long, end: Long) =
+            emptyList<com.expensetracker.core.database.dao.TransactionDao.MonthlySpend>()
+        override suspend fun largestDebitBetween(start: Long, end: Long):
+            com.expensetracker.core.database.dao.TransactionDao.LargestDebit? = null
+        override suspend fun yearsWithData() = emptyList<Int>()
 }

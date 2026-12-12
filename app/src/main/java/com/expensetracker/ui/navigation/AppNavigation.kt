@@ -50,17 +50,24 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.expensetracker.ads.RewardFeature
 import com.expensetracker.ui.ads.AdsViewModel
 import com.expensetracker.ui.ads.BannerAd
+import com.expensetracker.ui.categories.CategoryThemesScreen
 import com.expensetracker.ui.home.HomeScreen
 import com.expensetracker.ui.insights.InsightsScreen
 import com.expensetracker.ui.review.ReviewScreen
+import com.expensetracker.ui.rewards.rememberRewardGate
 import com.expensetracker.ui.review.ReviewViewModel
 import com.expensetracker.ui.settings.SettingsScreen
 import com.expensetracker.ui.theme.Coral
 import com.expensetracker.ui.theme.MintGlow
 import com.expensetracker.ui.theme.MistTeal
 import com.expensetracker.ui.theme.PinchTeal
+import com.expensetracker.ui.wrapped.WrappedScreen
+
+private const val WRAPPED_ROUTE = "wrapped"
+private const val CATEGORY_THEMES_ROUTE = "category_themes"
 
 enum class TopLevelDestination(
     val route: String,
@@ -188,6 +195,10 @@ fun MainScaffold() {
             }
         },
     ) { innerPadding ->
+        // Extras that cost one rewarded ad per open. Gated here, not in
+        // the screens, so the screens stay Hilt-free for tests.
+        val openWrapped = rememberRewardGate(RewardFeature.WRAPPED, onOpen = { navController.navigate(WRAPPED_ROUTE) })
+        val openCategoryThemes = rememberRewardGate(RewardFeature.THEMES, onOpen = { navController.navigate(CATEGORY_THEMES_ROUTE) })
         NavHost(
             navController = navController,
             startDestination = TopLevelDestination.HOME.route,
@@ -207,10 +218,15 @@ fun MainScaffold() {
                             restoreState = true
                         }
                     },
+                    onOpenWrapped = openWrapped,
                 )
             }
             composable(TopLevelDestination.REVIEW.route) { ReviewScreen() }
-            composable(TopLevelDestination.SETTINGS.route) { SettingsScreen() }
+            composable(TopLevelDestination.SETTINGS.route) {
+                SettingsScreen(onOpenCategoryThemes = openCategoryThemes)
+            }
+            composable(WRAPPED_ROUTE) { WrappedScreen(onBack = { navController.popBackStack() }) }
+            composable(CATEGORY_THEMES_ROUTE) { CategoryThemesScreen(onBack = { navController.popBackStack() }) }
         }
     }
 }
