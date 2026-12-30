@@ -185,56 +185,21 @@ interface TransactionDao {
     )
     suspend fun topMerchants(start: Long, end: Long, limit: Int = 5): List<TopMerchantRow>
 
-    data class ConfidenceStats(
-        @ColumnInfo(name = "total_count") val totalCount: Int,
-        @ColumnInfo(name = "auto_categorized_count") val autoCategorizedCount: Int,
-    )
-
-    @Query(
-        """
-        SELECT COUNT(*) AS total_count,
-               COUNT(CASE WHEN is_clarified = 1 OR confidence_tier != 'MANUAL' THEN 1 END) AS auto_categorized_count
-        FROM transactions
-        WHERE timestamp >= :start AND timestamp <= :end
-        """
-    )
-    suspend fun confidenceStats(start: Long, end: Long): ConfidenceStats
-
-    data class MonthlySpend(
-        @ColumnInfo(name = "month_label") val monthLabel: String,
-        @ColumnInfo(name = "total_amount") val totalAmount: Double,
-        @ColumnInfo(name = "month_start") val monthStart: Long,
-    )
-
-    @Query(
-        """
-        SELECT strftime('%Y-%m', timestamp / 1000, 'unixepoch', 'localtime') AS month_label,
-               MIN(timestamp) AS month_start,
-               COALESCE(SUM(amount), 0.0) AS total_amount
-        FROM transactions
-        WHERE txn_type = 'DEBIT'
-        GROUP BY month_label
-        ORDER BY month_start DESC
-        LIMIT :limit
-        """
-    )
-    suspend fun monthlySpendTrend(limit: Int = 6): List<MonthlySpend>
-
     /**
-     * Returns all DEBIT transactions for subscription detection.
+     * Every debit from merchants paid at least three times, for finding
+     * recurring payments.
      */
     @Query(
         """
-        SELECT merchant_name, COALESCE(AVG(amount), 0.0) AS avg_amount, COUNT(*) AS txn_count,
-               MIN(timestamp) AS first_seen, MAX(timestamp) AS last_seen
-        FROM transactions
-        WHERE txn_type = 'DEBIT'
-        GROUP BY merchant_name
-        HAVING txn_count >= 2
-        ORDER BY txn_count DESC
+        SELECT merchant_name, amount, timestamp FROM transactions
+        WHERE txn_type = 'DEBIT' AND merchant_name IN (
+            SELECT merchant_name FROM transactions
+            WHERE txn_type = 'DEBIT'
+            GROUP BY merchant_name HAVING COUNT(*) >= 3
+        )
         """
     )
-    suspend fun potentialRecurringMerchants(): List<RecurringMerchantRow>
+    suspend fun repeatMerchantPayments(): List<MerchantPayment>
 
     // ---- Phase 5: Insights & Anomaly Detection ----
 
@@ -317,37 +282,6 @@ interface TransactionDao {
     )
     suspend fun maxDebitBetween(start: Long, end: Long): Double
 
-    /** Money Wrapped: debit totals per calendar month inside [start, end]. */
-    @Query(
-        """
-        SELECT strftime('%Y-%m', timestamp / 1000, 'unixepoch', 'localtime') AS month_label,
-               MIN(timestamp) AS month_start,
-               COALESCE(SUM(amount), 0.0) AS total_amount
-        FROM transactions
-        WHERE txn_type = 'DEBIT' AND timestamp >= :start AND timestamp <= :end
-        GROUP BY month_label
-        ORDER BY month_start ASC
-        """
-    )
-    suspend fun monthlyTotalsBetween(start: Long, end: Long): List<MonthlySpend>
-
-    data class LargestDebit(
-        @ColumnInfo(name = "merchant_name") val merchantName: String,
-        @ColumnInfo(name = "amount") val amount: Double,
-        @ColumnInfo(name = "timestamp") val timestamp: Long,
-    )
-
-    /** Money Wrapped: the single biggest debit in [start, end]. */
-    @Query(
-        """
-        SELECT merchant_name, amount, timestamp FROM transactions
-        WHERE txn_type = 'DEBIT' AND timestamp >= :start AND timestamp <= :end
-        ORDER BY amount DESC
-        LIMIT 1
-        """
-    )
-    suspend fun largestDebitBetween(start: Long, end: Long): LargestDebit?
-
     /** Calendar years (local time) that contain at least one transaction, newest first. */
     @Query(
         """
@@ -359,10 +293,8 @@ interface TransactionDao {
     suspend fun yearsWithData(): List<Int>
 }
 
-data class RecurringMerchantRow(
+data class MerchantPayment(
     @ColumnInfo(name = "merchant_name") val merchantName: String,
-    @ColumnInfo(name = "avg_amount") val avgAmount: Double,
-    @ColumnInfo(name = "txn_count") val txnCount: Int,
-    @ColumnInfo(name = "first_seen") val firstSeen: Long,
-    @ColumnInfo(name = "last_seen") val lastSeen: Long,
+    val amount: Double,
+    val timestamp: Long,
 )

@@ -15,6 +15,9 @@ import com.expensetracker.extraction.TemplateCacheEngine
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Stored as the merchant when no payee could be extracted. */
+const val UNKNOWN_MERCHANT = "(Unknown merchant)"
+
 /**
  * Orchestrates the post-filter pipeline for a single notification:
  * dedup -> Tier 0 cache check -> extraction (Nano/MediaPipe/regex) -> confidence gating -> DB write.
@@ -85,7 +88,7 @@ class NotificationProcessor @Inject constructor(
                     amount = result.amount,
                     currency = result.currency,
                     txnType = TransactionType.from(result.txnType).dbValue,
-                    merchantName = result.merchantOrPayee.ifBlank { "(Unknown merchant)" },
+                    merchantName = result.merchantOrPayee.ifBlank { UNKNOWN_MERCHANT },
                     cleanPayee = result.merchantOrPayee.ifBlank { null },
                     categoryId = categoryId,
                     timestamp = event.timestamp,

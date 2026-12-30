@@ -1,5 +1,6 @@
 package com.expensetracker.data.repository
 
+import android.database.sqlite.SQLiteConstraintException
 import com.expensetracker.core.database.dao.CategoryDao
 import com.expensetracker.core.database.entity.CategoryEntity
 import com.expensetracker.core.model.Category
@@ -23,6 +24,53 @@ class CategoryRepository @Inject constructor(
         categoryDao.getAllOnce().map { it.toDomain() }
 
     suspend fun incrementUsage(categoryId: Long) = categoryDao.incrementUsage(categoryId)
+
+    sealed interface NameResult {
+        data object Ok : NameResult
+        data object Blank : NameResult
+        data object Taken : NameResult
+    }
+
+    private suspend fun validateName(name: String, exceptId: Long? = null): NameResult {
+        if (name.isBlank()) return NameResult.Blank
+        val existing = categoryDao.getAllOnce()
+        val taken = existing.any { it.id != exceptId && it.name.equals(name, ignoreCase = true) }
+        return if (taken) NameResult.Taken else NameResult.Ok
+    }
+
+    suspend fun createCustom(name: String, iconKey: String, colorHex: String): NameResult {
+        val trimmed = name.trim()
+        val check = validateName(trimmed)
+        if (check != NameResult.Ok) return check
+        return try {
+            categoryDao.insert(
+                CategoryEntity(name = trimmed, iconKey = iconKey, colorHex = colorHex, isSystemDefault = false),
+            )
+            NameResult.Ok
+        } catch (_: SQLiteConstraintException) {
+            // Lost a race with another save of the same name (unique index on name).
+            NameResult.Taken
+        }
+    }
+
+    suspend fun renameCustom(categoryId: Long, name: String): NameResult {
+        val trimmed = name.trim()
+        val check = validateName(trimmed, exceptId = categoryId)
+        if (check != NameResult.Ok) return check
+        return try {
+            categoryDao.renameCustom(categoryId, trimmed)
+            NameResult.Ok
+        } catch (_: SQLiteConstraintException) {
+            NameResult.Taken
+        }
+    }
+
+    /** Deletes a user-created category; its transactions move to Uncategorized. */
+    suspend fun deleteCustom(categoryId: Long) {
+        val fallback = resolveCategoryId("Uncategorized")
+        if (fallback == categoryId) return
+        categoryDao.deleteCustom(categoryId, fallback)
+    }
 
     suspend fun updateAppearance(categoryId: Long, iconKey: String, colorHex: String) =
         categoryDao.updateAppearance(categoryId, iconKey, colorHex)

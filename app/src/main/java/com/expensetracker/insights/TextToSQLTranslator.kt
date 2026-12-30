@@ -4,6 +4,12 @@ import android.util.Log
 import com.expensetracker.core.common.Formatters
 import com.expensetracker.core.database.dao.TransactionDao
 import com.expensetracker.core.database.dao.CategorySpend
+import java.time.LocalDate
+import java.time.Month
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -52,7 +58,9 @@ class TextToSQLTranslator(
     private fun matchKnownPattern(rawQuestion: String): QueryPlan? {
         val question = rawQuestion.trimEnd('?', '.', '!', ' ')
         // Without a period every question means this month, not "no answer".
-        val period = QueryPeriod.entries.firstOrNull { question.contains(it.pattern) } ?: QueryPeriod.THIS_MONTH
+        val period: DateWindow = QueryPeriod.entries.firstOrNull { question.contains(it.pattern) }
+            ?: NamedMonth.find(question)
+            ?: QueryPeriod.THIS_MONTH
 
         // "How much did I earn / receive this month?" - credits, not spend.
         if (question.contains(Regex("""\b(?:earn|earned|earning|earnings|receive|received|income|credited|got paid)\b"""))) {
@@ -64,7 +72,7 @@ class TextToSQLTranslator(
             """(?:how much|spend|spent|paid|pay)\b.*?\b(?:on|at|for)\s+(.+)$""",
         ).find(question)
         if (spendOn != null) {
-            val target = spendOn.groupValues[1].replace(PERIOD_SUFFIX, "").trim()
+            val target = stripPeriod(spendOn.groupValues[1])
             if (target.isNotEmpty() && target !in PERIOD_WORDS) {
                 return QueryPlan.spendOn(target, period)
             }
@@ -82,16 +90,23 @@ class TextToSQLTranslator(
 
         // "What category did I spend most on?"
         if (question.contains(Regex("""(?:which|what)\s+category.*(?:most|highest|biggest|top)""", RegexOption.IGNORE_CASE))) {
-            return QueryPlan.topCategory()
+            return QueryPlan.topCategory(period)
         }
 
         // "What's my biggest expense?"
         if (question.contains(Regex("""(?:biggest|largest|highest).*(?:expense|spend|transaction|payment)""", RegexOption.IGNORE_CASE))) {
-            return QueryPlan.largestTransaction()
+            return QueryPlan.largestTransaction(period)
         }
 
-        return null
+        // Plain search: "swiggy", "food last month", "show my uber spending".
+        val words = stripPeriod(question).split(Regex("""\s+""")).filter { it.isNotEmpty() }
+        if (words.any { it.replace("'s", "") in QUESTION_WORDS }) return null
+        val target = words.filter { it !in FILLER_WORDS }.joinToString(" ")
+        return if (target.isNotEmpty()) QueryPlan.spendOn(target, period) else QueryPlan.total(period)
     }
+
+    private fun stripPeriod(text: String): String =
+        text.replace(PERIOD_PHRASE, " ").replace(NamedMonth.PATTERN, " ").replace(Regex("""\s+"""), " ").trim()
 
     companion object {
         private const val TAG = "TextToSQLTranslator"
@@ -99,33 +114,83 @@ class TextToSQLTranslator(
         /** Captures that are a period, not a merchant: "spend for the month". */
         private val PERIOD_WORDS = setOf("the month", "the week", "month", "week")
 
-        /** Trailing period phrase to strip from a merchant capture: "food this week". */
-        private val PERIOD_SUFFIX = Regex("""\s*\b(?:this|current|last|past)\s+(?:week|month)$|\s*\btoday$""")
+        /** Period phrase to strip from a search target: "food this week". */
+        private val PERIOD_PHRASE =
+            Regex("""\b(?:(?:in|for|during)\s+)?(?:(?:this|current|last|past)\s+(?:week|month|year)|today|yesterday)\b""")
+
+        /** A question none of the patterns understood, so not a merchant name either. */
+        private val QUESTION_WORDS =
+            setOf("what", "who", "when", "where", "why", "how", "which", "is", "are", "can", "could", "should", "will", "do", "does")
+
+        /** Words around a plain search that are not part of the name. */
+        private val FILLER_WORDS = setOf(
+            "show", "me", "my", "i", "total", "all", "spend", "spends", "spent", "spending", "expense", "expenses",
+            "payment", "payments", "transaction", "transactions", "on", "at", "for", "to", "in", "the", "money",
+        )
     }
 }
 
 /** Time window a question asks about; ranges are in the device's local zone. */
-enum class QueryPeriod(val label: String, val pattern: Regex) {
+interface DateWindow {
+    /** Reads naturally after an amount: "this month", "in October". */
+    val label: String
+
+    fun range(now: ZonedDateTime = ZonedDateTime.now()): Pair<Long, Long>
+}
+
+/** Inclusive millisecond bounds for [from, until). */
+private fun millisBetween(from: LocalDate, until: LocalDate, zone: ZoneId): Pair<Long, Long> =
+    from.atStartOfDay(zone).toInstant().toEpochMilli() to until.atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+
+/** "in October": the most recent October that has started. */
+data class NamedMonth(val month: Month) : DateWindow {
+    override val label = "in ${month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}"
+
+    override fun range(now: ZonedDateTime): Pair<Long, Long> {
+        val year = if (month > now.month) now.year - 1 else now.year
+        val from = LocalDate.of(year, month, 1)
+        return millisBetween(from, from.plusMonths(1), now.zone)
+    }
+
+    companion object {
+        // Needs "in/for/during" so a name like "May" or "March" is not read as a date.
+        val PATTERN = Regex(
+            """\b(?:in|for|during)\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|""" +
+                """aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b""",
+        )
+
+        fun find(question: String): NamedMonth? {
+            val prefix = PATTERN.find(question)?.groupValues?.get(1)?.take(3) ?: return null
+            return NamedMonth(Month.entries.first { it.name.lowercase().startsWith(prefix) })
+        }
+    }
+}
+
+enum class QueryPeriod(override val label: String, val pattern: Regex) : DateWindow {
     TODAY("today", Regex("""\btoday\b""")),
     THIS_WEEK("this week", Regex("""\b(?:this|current)\s+week\b""")),
     LAST_WEEK("last week", Regex("""\b(?:last|past)\s+week\b""")),
+    YESTERDAY("yesterday", Regex("""\byesterday\b""")),
+    THIS_YEAR("this year", Regex("""\b(?:this|current)\s+year\b""")),
+    LAST_YEAR("last year", Regex("""\b(?:last|past)\s+year\b""")),
     LAST_MONTH("last month", Regex("""\b(?:last|past)\s+month\b""")),
     THIS_MONTH("this month", Regex("""\b(?:this|current)\s+month\b"""));
 
-    fun range(now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): Pair<Long, Long> {
+    override fun range(now: ZonedDateTime): Pair<Long, Long> {
         val today = now.toLocalDate()
         val weekStart = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
         val monthStart = today.withDayOfMonth(1)
         val (from, until) = when (this) {
             TODAY -> today to today.plusDays(1)
+            YESTERDAY -> today.minusDays(1) to today
+            THIS_YEAR -> today.withDayOfYear(1) to today.withDayOfYear(1).plusYears(1)
+            LAST_YEAR -> today.withDayOfYear(1).minusYears(1) to today.withDayOfYear(1)
             THIS_WEEK -> weekStart to weekStart.plusWeeks(1)
             LAST_WEEK -> weekStart.minusWeeks(1) to weekStart
             THIS_MONTH -> monthStart to monthStart.plusMonths(1)
             LAST_MONTH -> monthStart.minusMonths(1) to monthStart
         }
-        val zone = now.zone
-        return from.atStartOfDay(zone).toInstant().toEpochMilli() to
-            until.atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        return millisBetween(from, until, now.zone)
     }
 }
 
@@ -138,7 +203,7 @@ data class QueryPlan(
     val execute: suspend (TransactionDao) -> String,
 ) {
     companion object {
-        fun spendOn(target: String, period: QueryPeriod): QueryPlan {
+        fun spendOn(target: String, period: DateWindow): QueryPlan {
             val (start, end) = period.range()
             val label = period.label
             return QueryPlan(
@@ -146,13 +211,17 @@ data class QueryPlan(
                 execute = { dao ->
                     // A category ("food" -> "Food & Dining") beats a merchant
                     // substring match, which would answer ₹0 for category questions.
-                    val category = dao.categoryBreakdown(start, end)
-                        .firstOrNull { categoryMatches(it.categoryName, target) }
+                    // An exact name wins over a word prefix, so a custom "Health"
+                    // is not answered with "Health & Medical".
+                    val breakdown = dao.categoryBreakdown(start, end)
+                    val category = breakdown.firstOrNull { it.categoryName.equals(target, ignoreCase = true) }
+                        ?: breakdown.firstOrNull { categoryMatches(it.categoryName, target) }
                     if (category != null) {
-                        "${Formatters.money(category.totalAmount)} spent on ${category.categoryName} $label"
+                        "${Formatters.moneyWhole(category.totalAmount)} spent on ${category.categoryName} $label"
                     } else {
                         val value = dao.spendByMerchant(target, start, end)
-                        "${Formatters.money(value)} spent on $target $label"
+                        if (value > 0) "${Formatters.moneyWhole(value)} spent on $target $label"
+                        else "No payments found for \"$target\" $label"
                     }
                 },
             )
@@ -166,29 +235,29 @@ data class QueryPlan(
                 .any { word -> word.length >= 3 && word.startsWith(target, ignoreCase = true) }
         }
 
-        fun earned(period: QueryPeriod): QueryPlan {
+        fun earned(period: DateWindow): QueryPlan {
             val (start, end) = period.range()
             return QueryPlan(
                 description = "Total received ${period.label}",
                 execute = { dao ->
                     val value = dao.sumCreditsBetween(start, end)
-                    "${Formatters.money(value)} received ${period.label}"
+                    "${Formatters.moneyWhole(value)} received ${period.label}"
                 },
             )
         }
 
-        fun total(period: QueryPeriod): QueryPlan {
+        fun total(period: DateWindow): QueryPlan {
             val (start, end) = period.range()
             return QueryPlan(
                 description = "Total spend ${period.label}",
                 execute = { dao ->
                     val value = dao.totalDebitsBetween(start, end)
-                    "${Formatters.money(value)} spent ${period.label}"
+                    "${Formatters.moneyWhole(value)} spent ${period.label}"
                 },
             )
         }
 
-        fun count(period: QueryPeriod): QueryPlan {
+        fun count(period: DateWindow): QueryPlan {
             val (start, end) = period.range()
             return QueryPlan(
                 description = "Transaction count ${period.label}",
@@ -199,29 +268,29 @@ data class QueryPlan(
             )
         }
 
-        fun topCategory(): QueryPlan {
-            val (start, end) = QueryPeriod.THIS_MONTH.range()
+        fun topCategory(period: DateWindow): QueryPlan {
+            val (start, end) = period.range()
             return QueryPlan(
                 description = "Top category spend",
                 execute = { dao ->
                     val breakdown = dao.categoryBreakdown(start, end)
                     val top = breakdown.maxByOrNull { it.totalAmount }
                     if (top == null) {
-                        "No spending recorded this month yet"
+                        "No spending recorded ${period.label}"
                     } else {
-                        "${top.categoryName} is your top category this month at ${Formatters.money(top.totalAmount)}"
+                        "${top.categoryName} is your top category ${period.label} at ${Formatters.moneyWhole(top.totalAmount)}"
                     }
                 },
             )
         }
 
-        fun largestTransaction(): QueryPlan {
-            val (start, end) = QueryPeriod.THIS_MONTH.range()
+        fun largestTransaction(period: DateWindow): QueryPlan {
+            val (start, end) = period.range()
             return QueryPlan(
                 description = "Largest single transaction",
                 execute = { dao ->
                     val value = dao.maxDebitBetween(start, end)
-                    "${Formatters.money(value)} is your largest transaction this month"
+                    "${Formatters.moneyWhole(value)} is your largest transaction ${period.label}"
                 },
             )
         }

@@ -37,6 +37,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +70,8 @@ fun CategoryThemesScreen(
     viewModel: CategoryThemesViewModel = hiltViewModel(),
 ) {
     val categories by viewModel.categories.collectAsStateWithLifecycle()
-    var editing by remember { mutableStateOf<Category?>(null) }
+    // null = sheet closed; EditTarget.New = creating; EditTarget.Existing = editing.
+    var editing by remember { mutableStateOf<EditTarget?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -74,7 +82,7 @@ fun CategoryThemesScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
             Text(
-                "category themes",
+                "your categories",
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
             )
         }
@@ -82,9 +90,20 @@ fun CategoryThemesScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item {
+                OutlinedButton(
+                    onClick = { editing = EditTarget.New },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("New category")
+                }
+            }
             items(categories, key = { it.id }) { cat ->
                 Card(
-                    modifier = Modifier.fillMaxWidth().clickable { editing = cat },
+                    modifier = Modifier.fillMaxWidth().clickable { editing = EditTarget.Existing(cat) },
                     shape = RoundedCornerShape(16.dp),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -96,7 +115,12 @@ fun CategoryThemesScreen(
                     ) {
                         CategoryIcon(cat.iconKey, cat.colorHex)
                         Spacer(Modifier.width(12.dp))
-                        Text(cat.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text(cat.name, style = MaterialTheme.typography.bodyLarge)
+                            if (!cat.isSystemDefault) {
+                                Text("Your category", style = MaterialTheme.typography.bodySmall, color = PinchTeal)
+                            }
+                        }
                         Icon(Icons.Filled.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -104,34 +128,85 @@ fun CategoryThemesScreen(
         }
     }
 
-    editing?.let { cat ->
+    editing?.let { target ->
+        val existing = (target as? EditTarget.Existing)?.category
         CategoryStyleSheet(
-            category = cat,
+            category = existing,
             onDismiss = { editing = null },
-            onSave = { icon, color ->
-                viewModel.updateAppearance(cat.id, icon, color)
-                editing = null
+            onSave = { name, icon, color, showError ->
+                viewModel.save(existing, name, icon, color) { error ->
+                    if (error == null) editing = null else showError(error)
+                }
+            },
+            onDelete = existing?.takeIf { !it.isSystemDefault }?.let { cat ->
+                {
+                    viewModel.delete(cat)
+                    editing = null
+                }
             },
         )
     }
 }
 
+private sealed interface EditTarget {
+    data object New : EditTarget
+    data class Existing(val category: Category) : EditTarget
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CategoryStyleSheet(
-    category: Category,
+    category: Category?,
     onDismiss: () -> Unit,
-    onSave: (iconKey: String, colorHex: String) -> Unit,
+    onSave: (name: String, iconKey: String, colorHex: String, showError: (String) -> Unit) -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
-    var icon by remember(category.id) { mutableStateOf(category.iconKey) }
-    var color by remember(category.id) { mutableStateOf(category.colorHex) }
+    val key = category?.id ?: -1L
+    val nameEditable = category == null || !category.isSystemDefault
+    var name by remember(key) { mutableStateOf(category?.name ?: "") }
+    var icon by remember(key) { mutableStateOf(category?.iconKey ?: "UNCATEGORIZED") }
+    var color by remember(key) { mutableStateOf(category?.colorHex ?: CategoryColorOptions.first()) }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    var confirmDelete by remember(key) { mutableStateOf(false) }
+    var saving by remember(key) { mutableStateOf(false) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 20.dp).navigationBarsPadding()) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState()),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CategoryIcon(icon, color)
                 Spacer(Modifier.width(12.dp))
-                Text(category.name, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold))
+                if (nameEditable) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(MAX_NAME_LENGTH); error = null },
+                        label = { Text(if (category == null) "New category name" else "Name") },
+                        singleLine = true,
+                        isError = error != null,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Column {
+                        Text(category!!.name, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold))
+                        Text("Built-in category", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            error?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            if (category == null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Pinch's auto-sort uses the built-in categories. Move payments into this one from any transaction.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             Spacer(Modifier.height(18.dp))
@@ -159,27 +234,53 @@ private fun CategoryStyleSheet(
             Text("ICON", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp))
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CategoryIconOptions.forEach { (key, _) ->
-                    val selected = key == icon
+                CategoryIconOptions.forEach { (iconKey, _) ->
+                    val selected = iconKey == icon
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
                             .then(if (selected) Modifier.border(2.dp, PinchTeal, RoundedCornerShape(14.dp)) else Modifier)
-                            .clickable { icon = key },
+                            .clickable { icon = iconKey },
                     ) {
-                        CategoryIcon(key, color)
+                        CategoryIcon(iconKey, color)
                     }
                 }
             }
 
             Spacer(Modifier.height(22.dp))
             Button(
-                onClick = { onSave(icon, color) },
+                onClick = {
+                    saving = true
+                    onSave(name, icon, color) { error = it; saving = false }
+                },
+                enabled = !saving,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(containerColor = PinchTeal, contentColor = Color.White),
-            ) { Text("Save") }
+            ) { Text(if (category == null) "Create category" else "Save") }
+            if (onDelete != null) {
+                TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Delete category", color = MaterialTheme.colorScheme.error)
+                }
+            }
             Spacer(Modifier.height(16.dp))
         }
     }
+
+    if (confirmDelete && onDelete != null && category != null) {
+        AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete \"${category.name}\"?") },
+            text = { Text("Its payments will move to Uncategorized. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDelete() }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
 }
+
+private const val MAX_NAME_LENGTH = 24

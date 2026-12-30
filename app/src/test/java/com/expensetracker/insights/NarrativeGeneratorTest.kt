@@ -27,21 +27,17 @@ class NarrativeGeneratorTest {
     @Test
     fun `generateSpendingSummary - fallback returns valid narrative`() = runTest {
         val facts = SpendingFacts(
-            currentSpend = "₹15,000",
-            previousSpend = "₹12,000",
-            deltaDescription = "up ₹3,000 (25.0%)",
-            transactionCount = 42,
+            previousMonth = "November",
+            rise = CategoryChange("Shopping", "₹3,900.00"),
+            fall = CategoryChange("Groceries", "₹1,100.00"),
             topCategoryName = "Food & Dining",
-            topCategoryAmount = "₹5,000",
-            topMerchantName = "Swiggy",
-            topMerchantAmount = "₹3,000",
-            topMerchantCount = 15,
-            dailyAverage = "₹500",
+            topCategoryAmount = "₹5,300.00",
+            dailyAverage = "₹458.06",
         )
 
         val result = generator.generateSpendingSummary(facts)
         assertNotNull(result.narrative)
-        assertTrue(result.narrative.contains("15,000"))
+        assertTrue(result.narrative.contains("Shopping"))
     }
 
     @Test

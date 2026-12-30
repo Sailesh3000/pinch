@@ -56,11 +56,14 @@ class ReviewViewModel @Inject constructor(
         suggestionChips,
         categoryRepository.observeAll(),
     ) { queue, count, expanded, chips, categories ->
+        // Chips are cached per transaction, so resolve them against the live list:
+        // this drops deleted categories and picks up renames and restyles.
+        val liveById = categories.associateBy { it.id }
         ReviewUiState(
             pendingTransactions = queue,
             pendingCount = count,
             expandedId = expanded,
-            suggestionChips = chips,
+            suggestionChips = chips.mapValues { (_, list) -> list.mapNotNull { liveById[it.id] } },
             allCategories = categories,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReviewUiState())

@@ -184,7 +184,7 @@ class E2EUiTest {
 
         val vm = InsightsViewModel(
             transactionDao = transactionDao,
-            transactionRepository = TransactionRepository(transactionDao),
+            categoryDao = categoryDao,
             subscriptionDetector = SubscriptionDetector(),
             narrativeGenerator = NarrativeGenerator(
                 ExtractorChain(

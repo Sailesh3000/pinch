@@ -1,6 +1,8 @@
 package com.expensetracker.ui.insights
 
-import com.expensetracker.core.database.dao.RecurringMerchantRow
+import com.expensetracker.core.database.dao.MerchantPayment
+import com.expensetracker.ingestion.UNKNOWN_MERCHANT
+import com.expensetracker.ui.insights.SubscriptionDetector.Cadence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,91 +10,75 @@ import org.junit.Test
 class SubscriptionDetectorTest {
 
     private val detector = SubscriptionDetector()
+    private val dayMs = 86_400_000L
+    private val start = 1_700_000_000_000L
 
-    private fun recurringRow(
-        merchant: String,
-        avgAmount: Double = 500.0,
-        txnCount: Int = 6,
-        firstSeen: Long = 1_700_000_000_000L,
-        lastSeen: Long = 1_715_000_000_000L,
-    ) = RecurringMerchantRow(
-        merchantName = merchant,
-        avgAmount = avgAmount,
-        txnCount = txnCount,
-        firstSeen = firstSeen,
-        lastSeen = lastSeen,
-    )
+    private fun at(day: Int) = start + day * dayMs
+
+    /** One payment per (day, amount). */
+    private fun paid(merchant: String, vararg payments: Pair<Int, Double>) =
+        payments.map { (day, amount) -> MerchantPayment(merchant, amount, at(day)) }
 
     @Test
-    fun `detects monthly subscription`() {
-        val row = recurringRow(
-            merchant = "Netflix",
-            txnCount = 6,
-            firstSeen = 1_700_000_000_000L,
-            lastSeen = 1_715_000_000_000L,
-        )
-        val results = detector.detect(listOf(row))
-        assertEquals(1, results.size)
-        assertEquals("Netflix", results[0].merchantName)
-        assertEquals(30, results[0].estimatedIntervalDays)
+    fun `detects a monthly subscription`() {
+        val sub = detector.detect(paid("Netflix", 0 to 649.0, 31 to 649.0, 61 to 649.0), at(70)).single()
+        assertEquals(Cadence.MONTHLY, sub.cadence)
+        assertEquals(649.0, sub.monthlyCost, 0.001)
+        assertTrue(sub.nextDue in at(91)..at(92))
     }
 
     @Test
-    fun `ignores single-occurrence merchants`() {
-        val row = recurringRow(merchant = "OneOff", txnCount = 1)
-        val results = detector.detect(listOf(row))
-        assertTrue(results.isEmpty())
+    fun `quarterly and yearly costs are spread per month`() {
+        val quarterly = detector.detect(paid("Jio", 0 to 900.0, 90 to 900.0, 181 to 900.0), at(190)).single()
+        assertEquals(Cadence.QUARTERLY, quarterly.cadence)
+        assertEquals(300.0, quarterly.monthlyCost, 0.001)
+        val yearly = detector.detect(paid("Prime", 0 to 1200.0, 365 to 1200.0, 730 to 1200.0), at(740)).single()
+        assertEquals(Cadence.YEARLY, yearly.cadence)
+        assertEquals(100.0, yearly.monthlyCost, 0.001)
     }
 
     @Test
-    fun `detects multiple subscriptions`() {
-        val rows = listOf(
-            recurringRow(merchant = "Netflix", txnCount = 6,
-                firstSeen = 1_700_000_000_000L, lastSeen = 1_715_000_000_000L),
-            recurringRow(merchant = "Spotify", txnCount = 3,
-                firstSeen = 1_700_000_000_000L, lastSeen = 1_707_500_000_000L),
-        )
-        val results = detector.detect(rows)
-        assertEquals(2, results.size)
+    fun `two payments are not enough`() {
+        assertTrue(detector.detect(paid("Gym", 0 to 999.0, 30 to 999.0), at(35)).isEmpty())
     }
 
     @Test
-    fun `sorted by next renewal date`() {
-        val rows = listOf(
-            recurringRow(merchant = "B", lastSeen = 1_715_000_000_000L),
-            recurringRow(merchant = "A", lastSeen = 1_710_000_000_000L),
-        )
-        val results = detector.detect(rows)
-        if (results.size == 2) {
-            assertTrue(results[0].nextRenewalEstimate <= results[1].nextRenewalEstimate)
-        }
+    fun `frequent spending is not recurring`() {
+        val swiggy = (0..20).map { MerchantPayment("Swiggy", 300.0, at(it * 4)) }
+        assertTrue(detector.detect(swiggy, at(82)).isEmpty())
     }
 
     @Test
-    fun `handles empty input`() {
-        val results = detector.detect(emptyList())
-        assertTrue(results.isEmpty())
+    fun `monthly rhythm with very different amounts is not recurring`() {
+        assertTrue(detector.detect(paid("Amazon", 0 to 200.0, 30 to 2500.0, 60 to 640.0), at(62)).isEmpty())
     }
 
     @Test
-    fun `amount tolerance filter passes for reasonable amounts`() {
-        val row = recurringRow(merchant = "Zomato", avgAmount = 500.0, txnCount = 5,
-            firstSeen = 1_700_000_000_000L, lastSeen = 1_712_000_000_000L)
-        val results = detector.detect(listOf(row))
-        assertTrue(results.isNotEmpty())
+    fun `irregular dates that only average to a month are not recurring`() {
+        assertTrue(detector.detect(paid("Shop", 0 to 500.0, 1 to 500.0, 60 to 500.0), at(62)).isEmpty())
     }
 
     @Test
-    fun `detects annual subscription`() {
-        val row = recurringRow(
-            merchant = "Amazon Prime",
-            txnCount = 3,
-            firstSeen = 1_640_000_000_000L,
-            lastSeen = 1_703_000_000_000L,
-        )
-        val results = detector.detect(listOf(row))
-        if (results.isNotEmpty()) {
-            assertEquals(365, results[0].estimatedIntervalDays)
-        }
+    fun `one skipped month and a small price rise still count`() {
+        val sub = detector.detect(
+            paid("Rent", 0 to 18_000.0, 30 to 18_000.0, 61 to 18_000.0, 122 to 19_000.0, 152 to 19_000.0),
+            at(155),
+        ).single()
+        assertEquals(19_000.0, sub.amount, 0.001)
+    }
+
+    @Test
+    fun `stopped subscriptions are hidden, slightly late ones are not`() {
+        val payments = paid("Hotstar", 0 to 299.0, 30 to 299.0, 60 to 299.0)
+        assertEquals(1, detector.detect(payments, at(97)).size)
+        assertTrue(detector.detect(payments, at(120)).isEmpty())
+    }
+
+    @Test
+    fun `sorted by next due date and unknown payees ignored`() {
+        val payments = paid("Later", 5 to 100.0, 35 to 100.0, 65 to 100.0) +
+            paid("Sooner", 0 to 100.0, 30 to 100.0, 60 to 100.0) +
+            paid(UNKNOWN_MERCHANT, 0 to 100.0, 30 to 100.0, 60 to 100.0)
+        assertEquals(listOf("Sooner", "Later"), detector.detect(payments, at(70)).map { it.merchantName })
     }
 }

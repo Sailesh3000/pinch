@@ -64,6 +64,7 @@ import com.expensetracker.ui.theme.Coral
 import com.expensetracker.ui.theme.MintGlow
 import com.expensetracker.ui.theme.MistTeal
 import com.expensetracker.ui.theme.PinchTeal
+import com.expensetracker.ui.wrapped.WrappedBannerViewModel
 import com.expensetracker.ui.wrapped.WrappedScreen
 
 private const val WRAPPED_ROUTE = "wrapped"
@@ -89,10 +90,17 @@ fun MainScaffold() {
     val adsViewModel: AdsViewModel = hiltViewModel()
     val canRequestAds by adsViewModel.canRequestAds.collectAsState()
 
+    val wrappedBannerViewModel: WrappedBannerViewModel = hiltViewModel()
+    val wrappedBannerYear by wrappedBannerViewModel.year.collectAsState()
+
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+    // The Wrapped story is full-screen: no tab bar, no banner, no insets.
+    val isFullScreen = currentDestination?.route == WRAPPED_ROUTE
+
     Scaffold(
         bottomBar = {
-            val backStackEntry by navController.currentBackStackEntryAsState()
-            val currentDestination = backStackEntry?.destination
+            if (isFullScreen) return@Scaffold
 
             Column(modifier = Modifier.fillMaxWidth()) {
             if (canRequestAds) {
@@ -202,9 +210,14 @@ fun MainScaffold() {
         NavHost(
             navController = navController,
             startDestination = TopLevelDestination.HOME.route,
-            modifier = Modifier.padding(innerPadding),
+            modifier = if (isFullScreen) Modifier else Modifier.padding(innerPadding),
         ) {
-            composable(TopLevelDestination.HOME.route) { HomeScreen() }
+            composable(TopLevelDestination.HOME.route) {
+                HomeScreen(
+                    wrappedYear = wrappedBannerYear,
+                    onOpenWrapped = openWrapped,
+                )
+            }
             composable(TopLevelDestination.INSIGHTS.route) {
                 InsightsScreen(
                     // Same options as the bottom bar so a deep link lands on
@@ -218,7 +231,6 @@ fun MainScaffold() {
                             restoreState = true
                         }
                     },
-                    onOpenWrapped = openWrapped,
                 )
             }
             composable(TopLevelDestination.REVIEW.route) { ReviewScreen() }

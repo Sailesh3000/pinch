@@ -2,6 +2,7 @@ package com.expensetracker.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -10,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
@@ -60,10 +64,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +86,7 @@ import com.expensetracker.ui.detail.TransactionDetailSheet
 import com.expensetracker.ui.manualentry.ManualEntryDialog
 import com.expensetracker.ui.theme.Coral
 import com.expensetracker.ui.theme.CoralSoft
+import com.expensetracker.ui.theme.DarkTealSurface
 import com.expensetracker.ui.theme.ElectricMint
 import com.expensetracker.ui.theme.GradientTealEnd
 import com.expensetracker.ui.theme.GradientTealStart
@@ -89,6 +100,9 @@ import kotlin.math.abs
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
+    /** Year of a Wrapped to announce, or null for no banner. */
+    wrappedYear: Int? = null,
+    onOpenWrapped: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchText by viewModel.searchText.collectAsStateWithLifecycle()
@@ -140,6 +154,10 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+
+            if (wrappedYear != null) {
+                WrappedBanner(wrappedYear, onOpen = onOpenWrapped)
             }
 
             // Month Summary Card
@@ -209,6 +227,93 @@ fun HomeScreen(
                 showManualEntry = false
             },
         )
+    }
+}
+
+/**
+ * Slim announcement above the month card; dark so it stands apart from the teal hero.
+ * A mint light circles the edge while the glow breathes. The animated values are read
+ * only while drawing, so the banner never recomposes for them.
+ */
+@Composable
+private fun WrappedBanner(year: Int, onOpen: () -> Unit) {
+    val transition = rememberInfiniteTransition(label = "wrappedBanner")
+    val angle = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(4_500, easing = LinearEasing)),
+        label = "edgeLight",
+    )
+    val breath = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "glow",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp)
+            .drawBehind {
+                // Soft halo: stacked translucent outlines, since blur needs Android 12.
+                val step = 2.dp.toPx()
+                for (ring in 1..4) {
+                    val spread = ring * step
+                    drawRoundRect(
+                        color = ElectricMint.copy(alpha = (0.05f + 0.09f * breath.value) * (5 - ring) / 4f),
+                        topLeft = Offset(-spread, -spread),
+                        size = Size(size.width + spread * 2, size.height + spread * 2),
+                        cornerRadius = CornerRadius(18.dp.toPx() + spread),
+                    )
+                }
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .drawWithCache {
+                val edge = 1.5.dp.toPx()
+                val light = Brush.sweepGradient(
+                    0f to PinchTeal.copy(alpha = 0.5f),
+                    0.55f to PinchTeal.copy(alpha = 0.5f),
+                    0.85f to ElectricMint,
+                    0.92f to Color.White,
+                    1f to PinchTeal.copy(alpha = 0.5f),
+                )
+                val innerGlow = Brush.radialGradient(
+                    listOf(ElectricMint.copy(alpha = 0.38f), Color.Transparent),
+                    center = Offset(26.dp.toPx(), size.height / 2),
+                    radius = size.width * 0.5f,
+                )
+                val inner = Size(size.width - edge * 2, size.height - edge * 2)
+                val corner = CornerRadius(18.dp.toPx() - edge)
+                onDrawBehind {
+                    drawRect(DarkTealSurface)
+                    rotate(angle.value) { drawCircle(light, radius = size.width) }
+                    drawRoundRect(DarkTealSurface, Offset(edge, edge), inner, corner)
+                    drawRoundRect(innerGlow, Offset(edge, edge), inner, corner, alpha = 0.45f + 0.55f * breath.value)
+                }
+            }
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = ElectricMint, modifier = Modifier.size(22.dp).graphicsLayer {
+            val scale = 1f + 0.14f * breath.value
+            scaleX = scale
+            scaleY = scale
+        })
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Your $year Wrapped is here",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+            )
+            Text(
+                text = "See your year in money",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.8f),
+            )
+        }
+        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.8f))
     }
 }
 
@@ -296,7 +401,7 @@ private fun MonthSummaryHeader(
                         }
                     } else {
                         Text(
-                            text = "${s.transactionCount} transactions captured",
+                            text = (s.transactionCount).let { if (it == 1) "1 transaction captured" else "$it transactions captured" },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.8f),
                         )

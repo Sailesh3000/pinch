@@ -33,9 +33,9 @@ class AnomalyDetector(
             if (txn.amount > threshold && txn.amount > LARGE_TXN_MIN) {
                 anomalies.add(AnomalyItem(
                     merchantName = txn.merchantName,
-                    description = "${Formatters.money(txn.amount)} spent at ${txn.merchantName} " +
-                        "(2x your daily average of ${Formatters.money(dailyAvg)})",
-                    shortDescription = "Unusually large: ${Formatters.money(txn.amount)} at ${txn.merchantName}",
+                    description = "${Formatters.moneyWhole(txn.amount)} spent at ${txn.merchantName} " +
+                        "(2x your daily average of ${Formatters.moneyWhole(dailyAvg)})",
+                    shortDescription = "Unusually large: ${Formatters.moneyWhole(txn.amount)} at ${txn.merchantName}",
                     severity = if (txn.amount > threshold * 2) AnomalySeverity.HIGH else AnomalySeverity.MEDIUM,
                     timestamp = txn.timestamp,
                     amount = txn.amount,
@@ -55,7 +55,7 @@ class AnomalyDetector(
                     anomalies.add(AnomalyItem(
                         merchantName = txn.merchantName,
                         description = "First-time merchant: ${txn.merchantName} " +
-                            "(${Formatters.money(txn.amount)})",
+                            "(${Formatters.moneyWhole(txn.amount)})",
                         shortDescription = "New merchant: ${txn.merchantName}",
                         severity = AnomalySeverity.LOW,
                         timestamp = txn.timestamp,

@@ -1,68 +1,60 @@
 package com.expensetracker.ui.insights
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.expensetracker.core.common.Formatters
 import com.expensetracker.core.database.dao.CategorySpend
 import com.expensetracker.insights.DeepLinkType
 import com.expensetracker.ui.theme.Coral
-import com.expensetracker.ui.theme.CoralSoft
-import com.expensetracker.ui.theme.ElectricMint
-import com.expensetracker.ui.theme.GradientTealEnd
-import com.expensetracker.ui.theme.GradientTealStart
-import com.expensetracker.ui.theme.MintGlow
-import com.expensetracker.ui.theme.MistTeal
 import com.expensetracker.ui.theme.MonoFont
 import com.expensetracker.ui.theme.PinchTeal
-import kotlin.math.abs
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun InsightsScreen(
@@ -73,14 +65,19 @@ fun InsightsScreen(
      * card on this screen silently did nothing.
      */
     onNavigateToHome: () -> Unit,
-    onOpenWrapped: () -> Unit = {},
 ) {
     val onDeepLink: (DeepLinkType, String) -> Unit = { type, value ->
         viewModel.requestDeepLink(type, value)
         onNavigateToHome()
     }
+    val openCategory: (String) -> Unit = { onDeepLink(DeepLinkType.CATEGORY, it) }
+    val openMerchant: (String) -> Unit = { onDeepLink(DeepLinkType.MERCHANT, it) }
     val state by viewModel.uiState.collectAsState()
-    var pendingQuery by remember { mutableStateOf("") }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.keepFresh() }
+    }
 
     if (state.isLoading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -118,486 +115,253 @@ fun InsightsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 80.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(36.dp),
         ) {
-            item { WrappedEntryCard(onClick = onOpenWrapped) }
+            item { SearchSection(state, onSubmit = viewModel::submitQuery, onClear = viewModel::clearQueryResult) }
 
-            // AI Insight narrative card
-            state.spendingNarrative?.let { narrative ->
+            if (state.lastMonth != null || state.spendingNarrative != null) {
                 item {
-                    InsightCard(
-                        result = narrative,
-                        onClaimClick = onDeepLink,
+                    MonthSection(
+                        lastMonth = state.lastMonth,
+                        narrative = state.spendingNarrative,
+                        movers = state.movers,
+                        onCategoryClick = openCategory,
                     )
                 }
             }
 
-            // Anomaly alerts
+            // Ahead of the long lists: alerts are only useful while they are fresh.
             if (state.anomalies.isNotEmpty()) {
                 item {
-                    SectionHeader("SPENDING ALERTS")
-                }
-                items(state.anomalies) { anomaly ->
-                    AnomalyCard(
-                        anomaly = anomaly,
-                        onClick = { onDeepLink(DeepLinkType.MERCHANT, anomaly.merchantName) },
-                    )
-                }
-            }
-
-            // Spend Query Bar
-            item {
-                SpendQueryBar(
-                    onQuerySubmit = { question ->
-                        pendingQuery = question
-                        viewModel.submitQuery(question)
-                    },
-                )
-            }
-
-            // Query loading indicator
-            if (state.isQueryLoading) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = PinchTeal)
+                    Section("Worth a look") {
+                        state.anomalies.take(MAX_ALERTS).forEach { anomaly ->
+                            AlertRow(anomaly, onClick = { openMerchant(anomaly.merchantName) })
+                        }
                     }
                 }
             }
 
-            // Query error
-            state.queryError?.let { error ->
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                        colors = CardDefaults.cardColors(containerColor = CoralSoft),
-                    ) {
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Coral,
-                            modifier = Modifier.padding(14.dp),
-                        )
-                    }
-                }
+            if (state.categoryBreakdown.isNotEmpty()) {
+                item { CategorySection(state.categoryBreakdown, onClick = openCategory) }
             }
 
-            // Query result
-            state.queryResult?.let { result ->
-                item {
-                    QueryResultCard(result = result)
-                }
-            }
-
-            // Month summary
-            item { MonthSummaryCard(state) }
-
-            // Category breakdown donut
-            item { CategoryBreakdownCard(state.categoryBreakdown) }
-
-            // Monthly trend bar chart
-            item { MonthlyTrendCard(state.monthlyTrend) }
-
-            // Confidence stat
-            state.confidenceStats?.let { stats ->
-                item { ConfidenceCard(stats) }
-            }
-
-            // Top merchants
             if (state.topMerchants.isNotEmpty()) {
-                item {
-                    SectionHeader("TOP MERCHANTS")
-                }
-                items(state.topMerchants) { merchant ->
-                    TopMerchantRow(merchant)
-                }
+                item { MerchantSection(state.topMerchants, onClick = openMerchant) }
             }
 
-            // Subscriptions
             if (state.subscriptions.isNotEmpty()) {
-                item {
-                    SectionHeader("RECURRING PAYMENTS")
-                }
-                items(state.subscriptions) { sub ->
-                    SubscriptionRow(sub)
-                }
+                item { RecurringSection(state.subscriptions, onClick = openMerchant) }
             }
 
-            // Bottom spacer
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            if (state.categoryBreakdown.isEmpty()) {
+                item {
+                    Text(
+                        text = "Nothing spent yet this month. Your breakdown shows up here after the first payment.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = PageMargin),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val MAX_ALERTS = 3
+private const val CATEGORY_PREVIEW = 5
+private const val RECURRING_PREVIEW = 3
+
+/** Page margin shared by everything on this screen; sections sit directly on the background. */
+private val PageMargin = 20.dp
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = PageMargin)) {
+        Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.height(14.dp))
+        content()
+    }
+}
+
+/** The search field and whatever it last produced, kept together so the answer is always in view. */
+@Composable
+private fun SearchSection(state: InsightsUiState, onSubmit: (String) -> Unit, onClear: () -> Unit) {
+    Column {
+        SpendQueryBar(onQuerySubmit = onSubmit, onClear = onClear)
+        when {
+            state.isQueryLoading -> CircularProgressIndicator(
+                modifier = Modifier.padding(top = 14.dp).size(20.dp).align(Alignment.CenterHorizontally),
+                strokeWidth = 2.dp,
+                color = PinchTeal,
+            )
+            state.queryError != null -> Text(
+                text = state.queryError,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Coral,
+                modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = 12.dp),
+            )
+            state.queryResult != null -> Text(
+                text = highlightAmounts(state.queryResult.answer),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = 14.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun MonthSummaryCard(state: InsightsUiState) {
-    val summary = state.monthSummary ?: return
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(28.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(ElectricMint, GradientTealStart, GradientTealEnd),
-                        start = Offset(0f, 0f),
-                        end = Offset(1100f, 900f),
-                    )
-                )
+private fun CategorySection(categories: List<CategorySpend>, onClick: (String) -> Unit) {
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val visible = if (showAll) categories else categories.take(CATEGORY_PREVIEW)
+    Section("Where it went") {
+        val total = categories.sumOf { it.totalAmount }.coerceAtLeast(1.0)
+        Row(
+            Modifier.fillMaxWidth().height(20.dp).clip(RoundedCornerShape(6.dp)),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(160.dp)
-                    .align(Alignment.TopEnd)
-                    .offset(x = 40.dp, y = (-50).dp)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(ElectricMint.copy(alpha = 0.5f), Color.Transparent)
-                        ),
-                        shape = CircleShape,
-                    )
-            )
-            Column(modifier = Modifier.padding(20.dp)) {
+            categories.filter { it.totalAmount > 0 }.forEach {
+                Box(Modifier.weight(it.totalAmount.toFloat()).fillMaxHeight().background(parseColor(it.colorHex)))
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        visible.forEach { category ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onClick(category.categoryName) }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(parseColor(category.colorHex)))
+                Spacer(Modifier.width(12.dp))
+                Text(category.categoryName, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Text(
-                    "THIS MONTH'S TOTAL",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.2.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = Color.White.copy(alpha = 0.85f),
+                    text = "${(category.totalAmount / total * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = Formatters.money(summary.currentMonthTotal),
-                    style = MaterialTheme.typography.displayMedium,
-                    color = Color.White,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                if (summary.previousMonthTotal > 0) {
-                    val up = summary.deltaAmount > 0
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                if (up) CoralSoft.copy(alpha = 0.22f) else MistTeal.copy(alpha = 0.22f)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (up) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
-                            contentDescription = null,
-                            tint = if (up) Color(0xFFFFB3A0) else Color(0xFFAEF1E1),
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
+                Spacer(Modifier.width(14.dp))
+                Amount(category.totalAmount)
+            }
+        }
+        if (categories.size > CATEGORY_PREVIEW) {
+            ShowAllToggle(showAll, categories.size) { showAll = !showAll }
+        }
+    }
+}
+
+/** Bars are relative to the biggest payee, so the ranking reads at a glance. */
+@Composable
+private fun MerchantSection(merchants: List<TopMerchantData>, onClick: (String) -> Unit) {
+    val max = merchants.maxOf { it.totalAmount }.coerceAtLeast(1.0)
+    Section("Who you paid most") {
+        merchants.forEach { merchant ->
+            Column(Modifier.clickable { onClick(merchant.merchantName) }.padding(vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = buildString {
-                                append(Formatters.money(abs(summary.deltaAmount)))
-                                append(if (up) " more vs last month" else " less vs last month")
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = Color.White.copy(alpha = 0.95f),
+                            text = merchant.merchantName,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            text = "  ×${merchant.txnCount}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Amount(merchant.totalAmount)
                 }
+                Spacer(Modifier.height(7.dp))
+                ShareBar((merchant.totalAmount / max).toFloat(), PinchTeal, height = 6.dp)
             }
         }
     }
 }
 
+/** The one filled block on the page: a total, the next few due, and the rest on request. */
 @Composable
-private fun CategoryBreakdownCard(categories: List<CategorySpend>) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Text(
-                "CATEGORY BREAKDOWN",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    letterSpacing = 1.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            DonutChart(
-                modifier = Modifier.fillMaxWidth().height(220.dp),
-                categories = categories,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            // Legend
-            categories.forEach { cat ->
-                val dotColor = try {
-                    Color(android.graphics.Color.parseColor(cat.colorHex))
-                } catch (_: Exception) {
-                    PinchTeal
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(dotColor),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = cat.categoryName,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = Formatters.money(cat.totalAmount),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = MonoFont,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MonthlyTrendCard(data: List<MonthlyBarData>) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Text(
-                "MONTHLY TREND",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    letterSpacing = 1.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            BarChart(
-                modifier = Modifier.fillMaxWidth(),
-                data = data,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ConfidenceCard(stats: ConfidenceData) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(
-            modifier = Modifier.padding(18.dp).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "CATEGORIZATION QUALITY",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${stats.autoCategorizedCount} of ${stats.totalCount} transactions auto-categorized",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text(
-                text = "${stats.percentage.toInt()}%",
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = PinchTeal,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TopMerchantRow(merchant: TopMerchantData) {
-    Card(
-        modifier = Modifier
+private fun RecurringSection(subs: List<SubscriptionDetector.Subscription>, onClick: (String) -> Unit) {
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val visible = if (showAll) subs else subs.take(RECURRING_PREVIEW)
+    Column(
+        Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            .background(PinchTeal.copy(alpha = 0.09f))
+            .padding(horizontal = PageMargin, vertical = 24.dp)
+            .animateContentSize(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MintGlow),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Storefront,
-                    contentDescription = null,
-                    tint = PinchTeal,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = merchant.merchantName,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                )
-                Text(
-                    text = "${merchant.txnCount} transactions",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text(
-                text = Formatters.money(merchant.totalAmount),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFont, fontWeight = FontWeight.Bold),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SubscriptionRow(sub: SubscriptionDetector.Subscription) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MintGlow),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Repeat,
-                    contentDescription = null,
-                    tint = PinchTeal,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    sub.merchantName,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-                )
-                Text(
-                    text = "Every ${sub.estimatedIntervalDays} days · ~${sub.occurrenceCount}x",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text(
-                text = "~" + Formatters.money(sub.avgAmount),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFont, fontWeight = FontWeight.Bold),
-                color = PinchTeal,
-            )
-        }
-    }
-}
-
-@Composable
-private fun WrappedEntryCard(onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(ElectricMint, GradientTealStart, GradientTealEnd)))
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color.White)
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Your Money Wrapped",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                )
-                Text(
-                    "Your year in money, in one place",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.9f),
-                )
-            }
-            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
-        }
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+        Text("Recurring payments", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(4.dp))
         Text(
-            text = title,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-            ),
+            text = "About ${Formatters.moneyWhole(subs.sumOf { it.monthlyCost })} a month across ${subs.size}",
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(modifier = Modifier.width(10.dp))
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-        )
+        Spacer(Modifier.height(12.dp))
+        visible.forEach { sub -> RecurringRow(sub, onClick = { onClick(sub.merchantName) }) }
+        if (subs.size > RECURRING_PREVIEW) {
+            ShowAllToggle(showAll, subs.size) { showAll = !showAll }
+        }
     }
 }
 
+/** Leads with the due date, since "what's next" is the question here. */
+@Composable
+private fun RecurringRow(sub: SubscriptionDetector.Subscription, onClick: () -> Unit) {
+    val due = Instant.ofEpochMilli(sub.nextDue).atZone(ZoneId.systemDefault()).toLocalDate()
+    val late = due.isBefore(LocalDate.now())
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.width(52.dp)) {
+            Text(due.dayOfMonth.toString(), style = MaterialTheme.typography.headlineMedium, color = PinchTeal)
+            Text(
+                due.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = sub.merchantName,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = sub.cadence.label + if (late) " · was expected" else " · expected",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Amount(sub.amount)
+    }
+}
+
+@Composable
+private fun Amount(value: Double) = Text(
+    text = Formatters.moneyWhole(value),
+    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFont, fontWeight = FontWeight.Bold),
+)
+
+@Composable
+private fun ShareBar(share: Float, color: Color, height: Dp) {
+    Box(Modifier.fillMaxWidth().height(height).clip(CircleShape).background(color.copy(alpha = 0.14f))) {
+        Box(Modifier.fillMaxWidth(share.coerceIn(0.02f, 1f)).height(height).clip(CircleShape).background(color))
+    }
+}
+
+@Composable
+private fun ShowAllToggle(expanded: Boolean, count: Int, onClick: () -> Unit) = Text(
+    text = if (expanded) "Show less" else "See all $count",
+    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+    color = PinchTeal,
+    modifier = Modifier.clip(CircleShape).clickable(onClick = onClick).padding(vertical = 12.dp),
+)
+
+private fun parseColor(hex: String?): Color = try {
+    Color(android.graphics.Color.parseColor(hex))
+} catch (_: Exception) {
+    PinchTeal
+}

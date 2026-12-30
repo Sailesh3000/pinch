@@ -30,10 +30,6 @@ class TextToSQLTranslatorTest {
         override suspend fun maxDebitBetween(start: Long, end: Long) =
             debits.filter { it.timestamp in start..end }.maxOfOrNull { it.amount } ?: 0.0
 
-        override suspend fun monthlyTotalsBetween(start: Long, end: Long) =
-            emptyList<com.expensetracker.core.database.dao.TransactionDao.MonthlySpend>()
-        override suspend fun largestDebitBetween(start: Long, end: Long):
-            com.expensetracker.core.database.dao.TransactionDao.LargestDebit? = null
         override suspend fun yearsWithData() = emptyList<Int>()
 
         // Stubs for unused methods
@@ -53,9 +49,7 @@ class TextToSQLTranslatorTest {
         override suspend fun markMerged(dedupHash: String) {}
         override suspend fun topCategoriesForMerchant(merchant: String, limit: Int) = emptyList<com.expensetracker.core.database.entity.CategoryEntity>()
         override suspend fun topMerchants(start: Long, end: Long, limit: Int) = emptyList<TransactionDao.TopMerchantRow>()
-        override suspend fun confidenceStats(start: Long, end: Long) = TransactionDao.ConfidenceStats(0, 0)
-        override suspend fun monthlySpendTrend(limit: Int) = emptyList<TransactionDao.MonthlySpend>()
-        override suspend fun potentialRecurringMerchants() = emptyList<com.expensetracker.core.database.dao.RecurringMerchantRow>()
+        override suspend fun repeatMerchantPayments() = emptyList<com.expensetracker.core.database.dao.MerchantPayment>()
         override suspend fun autoResolveExpired(cutoffMillis: Long) = 0
         override suspend fun getAllOnce() = emptyList<com.expensetracker.core.database.dao.TransactionWithCategory>()
         override suspend fun deleteAll() {}
@@ -69,6 +63,11 @@ class TextToSQLTranslatorTest {
         override suspend fun insertAll(entities: List<com.expensetracker.core.database.entity.CategoryEntity>) {}
         override suspend fun incrementUsage(categoryId: Long) {}
         override suspend fun updateAppearance(categoryId: Long, iconKey: String, colorHex: String) {}
+        override suspend fun insert(entity: com.expensetracker.core.database.entity.CategoryEntity) = 0L
+        override suspend fun renameCustom(categoryId: Long, name: String) {}
+        override suspend fun moveTransactions(fromId: Long, toId: Long) {}
+        override suspend fun deleteTemplatesFor(categoryId: Long) {}
+        override suspend fun deleteCustomRow(categoryId: Long) {}
         override suspend fun deleteAll() {}
     }
 
@@ -188,5 +187,26 @@ class TextToSQLTranslatorTest {
         val plan = translator.translateToSQL("HOW MUCH DID I SPEND ON SWIGGY THIS MONTH?")
         assertNotNull(plan)
         assertEquals("Total spent on swiggy this month", plan!!.description)
+    }
+
+    private suspend fun describe(q: String) = translator.translateToSQL(q)?.description
+
+    @Test
+    fun `plain search - merchant or category without a sentence`() = runTest {
+        assertEquals("Total spent on swiggy this month", describe("Swiggy"))
+        assertEquals("Total spent on food last month", describe("food last month"))
+        assertEquals("Total spent on uber this year", describe("show my uber spending this year"))
+        assertEquals("Total spent on house rent this month", describe("house rent"))
+        assertEquals("Total spend yesterday", describe("yesterday"))
+    }
+
+    @Test
+    fun `named month is not answered with this month`() = runTest {
+        assertEquals("Total spend in October", describe("how much did I spend in october"))
+        assertEquals("Total spent on swiggy in October", describe("how much on swiggy in oct?"))
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val now = java.time.ZonedDateTime.of(2027, 1, 5, 10, 0, 0, 0, zone)
+        val start = NamedMonth(java.time.Month.OCTOBER).range(now).first
+        assertEquals(java.time.LocalDate.of(2026, 10, 1).atStartOfDay(zone).toInstant().toEpochMilli(), start)
     }
 }

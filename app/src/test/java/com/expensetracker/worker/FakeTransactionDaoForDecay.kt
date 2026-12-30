@@ -44,9 +44,7 @@ class FakeTransactionDaoForDecay : TransactionDao {
     override suspend fun markMerged(dedupHash: String) {}
     override suspend fun topCategoriesForMerchant(merchant: String, limit: Int): List<CategoryEntity> = emptyList()
     override suspend fun topMerchants(start: Long, end: Long, limit: Int): List<TransactionDao.TopMerchantRow> = emptyList()
-    override suspend fun confidenceStats(start: Long, end: Long): TransactionDao.ConfidenceStats = TransactionDao.ConfidenceStats(0, 0)
-    override suspend fun monthlySpendTrend(limit: Int): List<TransactionDao.MonthlySpend> = emptyList()
-    override suspend fun potentialRecurringMerchants(): List<com.expensetracker.core.database.dao.RecurringMerchantRow> = emptyList()
+    override suspend fun repeatMerchantPayments(): List<com.expensetracker.core.database.dao.MerchantPayment> = emptyList()
 
     // --- Phase 5 stubs ---
     override suspend fun debitsBetween(start: Long, end: Long): List<TransactionDao.DebitTransaction> = emptyList()
@@ -56,9 +54,5 @@ class FakeTransactionDaoForDecay : TransactionDao {
     override suspend fun debitCountBetween(start: Long, end: Long): Int = 0
     override suspend fun maxDebitBetween(start: Long, end: Long): Double = 0.0
 
-        override suspend fun monthlyTotalsBetween(start: Long, end: Long) =
-            emptyList<com.expensetracker.core.database.dao.TransactionDao.MonthlySpend>()
-        override suspend fun largestDebitBetween(start: Long, end: Long):
-            com.expensetracker.core.database.dao.TransactionDao.LargestDebit? = null
         override suspend fun yearsWithData() = emptyList<Int>()
 }

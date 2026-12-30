@@ -4,13 +4,11 @@ import com.expensetracker.core.database.dao.CategoryDao
 import com.expensetracker.core.database.dao.CategorySpend
 import com.expensetracker.core.database.dao.ClarificationHistoryDao
 import com.expensetracker.core.database.dao.MonitoredPackageDao
-import com.expensetracker.core.database.dao.RecurringMerchantRow
+import com.expensetracker.core.database.dao.MerchantPayment
 import com.expensetracker.core.database.dao.TemplateCacheDao
 import com.expensetracker.core.database.dao.TransactionDao
-import com.expensetracker.core.database.dao.TransactionDao.ConfidenceStats
 import com.expensetracker.core.database.dao.TransactionDao.DebitTransaction
 import com.expensetracker.core.database.dao.TransactionDao.MerchantFrequencyRow
-import com.expensetracker.core.database.dao.TransactionDao.MonthlySpend
 import com.expensetracker.core.database.dao.TransactionDao.TopMerchantRow
 import com.expensetracker.core.database.dao.TransactionWithCategory
 import com.expensetracker.core.database.entity.CategoryEntity
@@ -19,7 +17,6 @@ import com.expensetracker.core.database.entity.MonitoredPackageEntity
 import com.expensetracker.core.database.entity.TemplateCacheEntity
 import com.expensetracker.core.database.entity.TransactionEntity
 import java.time.Instant
-import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Calendar
 import kotlinx.coroutines.flow.Flow
@@ -251,45 +248,14 @@ class FakeTransactionDao(
             .sortedByDescending { it.totalAmount }
             .take(limit)
 
-    override suspend fun confidenceStats(start: Long, end: Long): ConfidenceStats {
-        val list = inRange(start, end)
-        return ConfidenceStats(
-            totalCount = list.size,
-            autoCategorizedCount = list.count { it.transaction.isClarified || it.transaction.confidenceTier != "MANUAL" },
-        )
-    }
-
-    override suspend fun monthlySpendTrend(limit: Int): List<MonthlySpend> =
-        rows
-            .filter { it.transaction.txnType == "DEBIT" }
-            .groupBy {
-                YearMonth.from(Instant.ofEpochMilli(it.transaction.timestamp).atZone(ZoneId.systemDefault()))
-            }
-            .map { (ym, list) ->
-                MonthlySpend(
-                    monthLabel = ym.toString(),
-                    totalAmount = list.sumOf { it.transaction.amount },
-                    monthStart = ym.atDay(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                )
-            }
-            .sortedByDescending { it.monthStart }
-            .take(limit)
-
-    override suspend fun potentialRecurringMerchants(): List<RecurringMerchantRow> =
+    override suspend fun repeatMerchantPayments(): List<MerchantPayment> =
         rows
             .filter { it.transaction.txnType == "DEBIT" }
             .groupBy { it.transaction.merchantName }
-            .filterValues { it.size >= 2 }
-            .map { (name, list) ->
-                RecurringMerchantRow(
-                    merchantName = name,
-                    avgAmount = list.map { it.transaction.amount }.average(),
-                    txnCount = list.size,
-                    firstSeen = list.minOf { it.transaction.timestamp },
-                    lastSeen = list.maxOf { it.transaction.timestamp },
-                )
+            .filterValues { it.size >= 3 }
+            .flatMap { (name, list) ->
+                list.map { MerchantPayment(name, it.transaction.amount, it.transaction.timestamp) }
             }
-            .sortedByDescending { it.txnCount }
 
     override suspend fun debitsBetween(start: Long, end: Long): List<DebitTransaction> =
         inRangeDebits(start, end)
@@ -327,10 +293,6 @@ class FakeTransactionDao(
     override suspend fun maxDebitBetween(start: Long, end: Long): Double =
         inRangeDebits(start, end).maxOfOrNull { it.transaction.amount } ?: 0.0
 
-        override suspend fun monthlyTotalsBetween(start: Long, end: Long) =
-            emptyList<com.expensetracker.core.database.dao.TransactionDao.MonthlySpend>()
-        override suspend fun largestDebitBetween(start: Long, end: Long):
-            com.expensetracker.core.database.dao.TransactionDao.LargestDebit? = null
         override suspend fun yearsWithData() = emptyList<Int>()
 }
 
@@ -349,6 +311,25 @@ class FakeCategoryDao(
 
     override suspend fun insertAll(entities: List<CategoryEntity>) {
         cats.addAll(entities)
+    }
+
+    override suspend fun insert(entity: CategoryEntity): Long {
+        val id = (cats.maxOfOrNull { it.id } ?: 0L) + 1
+        cats.add(entity.copy(id = id))
+        return id
+    }
+
+    override suspend fun renameCustom(categoryId: Long, name: String) {
+        val idx = cats.indexOfFirst { it.id == categoryId && !it.isSystemDefault }
+        if (idx >= 0) cats[idx] = cats[idx].copy(name = name)
+    }
+
+    override suspend fun moveTransactions(fromId: Long, toId: Long) {}
+
+    override suspend fun deleteTemplatesFor(categoryId: Long) {}
+
+    override suspend fun deleteCustomRow(categoryId: Long) {
+        cats.removeAll { it.id == categoryId && !it.isSystemDefault }
     }
 
     override suspend fun updateAppearance(categoryId: Long, iconKey: String, colorHex: String) {

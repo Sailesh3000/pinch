@@ -1,54 +1,84 @@
 package com.expensetracker.ui.wrapped
 
 import android.content.Intent
+import android.util.Log
+import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.IosShare
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.expensetracker.core.common.Formatters
-import com.expensetracker.ui.components.CategoryIcon
+import com.expensetracker.ui.rewards.findActivity
+import com.expensetracker.ui.theme.DarkTealSurface
+import com.expensetracker.ui.theme.DisplayFont
 import com.expensetracker.ui.theme.ElectricMint
-import com.expensetracker.ui.theme.GradientTealEnd
-import com.expensetracker.ui.theme.GradientTealStart
-import com.expensetracker.ui.theme.PinchTeal
-import java.time.format.TextStyle
-import java.util.Locale
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val SLIDE_MS = 6_000
 
 @Composable
 fun WrappedScreen(
@@ -56,228 +86,218 @@ fun WrappedScreen(
     viewModel: WrappedViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val stats = state.stats
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = "money wrapped",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
-                modifier = Modifier.weight(1f),
-            )
-            if (!state.isLoading && !state.isEmpty) {
-                IconButton(onClick = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, shareText(state))
-                    }
-                    context.startActivity(Intent.createChooser(send, "Share your Money Wrapped"))
-                }) {
-                    Icon(Icons.Filled.IosShare, contentDescription = "Share")
-                }
-            }
-        }
-
-        YearSelector(state, onSelect = viewModel::selectYear)
-
+    Box(Modifier.fillMaxSize().background(DarkTealSurface)) {
         when {
-            state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = PinchTeal)
-            }
-            state.isEmpty -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    "No spending recorded in ${state.year} yet.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            else -> WrappedContent(state)
+            state.isLoading -> CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
+            stats == null -> EmptyYear(state, onBack, viewModel::selectYear)
+            else -> Story(state.year, state.availableYears, stats, onBack, viewModel::selectYear)
         }
     }
 }
 
 @Composable
-private fun YearSelector(state: WrappedUiState, onSelect: (Int) -> Unit) {
-    val years = state.availableYears
-    val idx = years.indexOf(state.year)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+private fun EmptyYear(state: WrappedUiState, onBack: () -> Unit, onSelectYear: (Int) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        // availableYears is newest first: "older" is the next index.
-        IconButton(onClick = { onSelect(years[idx + 1]) }, enabled = idx >= 0 && idx < years.lastIndex) {
-            Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous year")
-        }
-        Text(state.year.toString(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-        IconButton(onClick = { onSelect(years[idx - 1]) }, enabled = idx > 0) {
-            Icon(Icons.Filled.ChevronRight, contentDescription = "Next year")
-        }
+        YearPicker(state.year, state.availableYears, onSelectYear)
+        Spacer(Modifier.height(16.dp))
+        Text("No spending recorded in ${state.year} yet.", color = Color.White, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
+        TextButton(onClick = onBack) { Text("Close", color = Color.White) }
     }
 }
 
 @Composable
-private fun WrappedContent(state: WrappedUiState) {
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item { HeroCard(state) }
-
-        state.biggestMonth?.let { month ->
-            item {
-                StatCard(
-                    label = "BIGGEST MONTH",
-                    value = monthName(month),
-                    detail = "${Formatters.money(month.total)} spent · avg ${Formatters.money(state.averagePerMonth)}/month",
-                )
-            }
+private fun Story(
+    year: Int,
+    years: List<Int>,
+    s: WrappedStats,
+    onBack: () -> Unit,
+    onSelectYear: (Int) -> Unit,
+) {
+    val slides: List<Slide> = remember(s, year, years) {
+        buildList {
+            add(Slide(TealSlide) { IntroSlide(year, years, it, onSelectYear) })
+            add(Slide(DarkSlide) { TotalSlide(s, it) })
+            add(Slide(LightSlide) { PersonaSlide(s, it) })
+            if (s.topMerchant != null) add(Slide(TealSlide) { LoyaltySlide(s, it) })
+            if (s.busiestDay != null) add(Slide(LightSlide) { WhenSlide(s, it) })
+            add(Slide(DarkSlide) { SplurgeSlide(s, it) })
+            if (s.wildestMonth != null) add(Slide(TealSlide) { MonthsSlide(s, it) })
+            add(Slide(LightSlide) { ExplorerSlide(s, it) })
+            add(Slide(DarkSlide) { SummarySlide(year, s, onBack) })
         }
+    }
+    val pager = rememberPagerState { slides.size }
+    val scope = rememberCoroutineScope()
+    val progress = remember(year) { Animatable(0f) }
 
-        state.largestDebit?.let { debit ->
-            item {
-                StatCard(
-                    label = "BIGGEST SINGLE SPEND",
-                    value = Formatters.money(debit.amount),
-                    detail = "${debit.merchantName} · ${Formatters.fullDate(debit.timestamp)}",
-                )
-            }
+    // Auto-advance like a story; the final summary slide stays put.
+    // Paused while any scroll or drag is in progress; restarts once the pager settles,
+    // even when a half-drag falls back onto the same slide.
+    LaunchedEffect(pager.settledPage, pager.isScrollInProgress, year) {
+        if (pager.isScrollInProgress) return@LaunchedEffect
+        progress.snapTo(0f)
+        if (pager.settledPage < slides.lastIndex) {
+            progress.animateTo(1f, tween(SLIDE_MS, easing = LinearEasing))
+            // Launched outside this effect: starting the scroll restarts the effect,
+            // which would otherwise cancel its own scroll.
+            val next = pager.settledPage + 1
+            scope.launch { pager.animateScrollToPage(next) }
+        } else {
+            progress.snapTo(1f)
         }
+    }
 
-        if (state.topCategories.isNotEmpty()) {
-            item { SectionCard("TOP CATEGORIES") {
-                state.topCategories.forEach { cat ->
-                    val pct = if (state.totalSpent > 0) (cat.totalAmount / state.totalSpent * 100).toInt() else 0
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CategoryIcon(cat.iconKey, cat.colorHex)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(cat.categoryName, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
-                            Text("$pct% of spending · ${cat.transactionCount} payments", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val chrome = slides[pager.currentPage.coerceAtMost(slides.lastIndex)].colors
+    StatusBarIcons(darkIcons = chrome.isLight)
+
+    Box(Modifier.fillMaxSize()) {
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+            val slide = slides[page]
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(slide.colors.background))
+                    .drawBehind { drawBackdrop(slide.colors) }
+                    .pointerInput(page, slides.size) {
+                        // Tap left third = back, elsewhere = forward (not on the summary slide,
+                        // whose buttons need the taps).
+                        if (page == slides.lastIndex) return@pointerInput
+                        detectTapGestures { offset ->
+                            val target = if (offset.x < size.width / 3f) page - 1 else page + 1
+                            scope.launch { pager.animateScrollToPage(target.coerceIn(0, slides.lastIndex)) }
                         }
-                        Text(Formatters.money(cat.totalAmount), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(start = 24.dp, end = 24.dp, top = 72.dp, bottom = 24.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                // Scrolls only when it must: landscape, or very large font sizes.
+                Box(Modifier.verticalScroll(rememberScrollState())) {
+                    CompositionLocalProvider(LocalSlideColors provides slide.colors) {
+                        slide.content(page == pager.currentPage)
                     }
                 }
-            } }
+            }
         }
 
-        if (state.topMerchants.isNotEmpty()) {
-            item { SectionCard("TOP MERCHANTS") {
-                state.topMerchants.forEachIndexed { i, m ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("${i + 1}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = PinchTeal, modifier = Modifier.width(28.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(m.merchantName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${m.txnCount} payments", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(Formatters.money(m.totalAmount), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
+        // Story progress bars + close.
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                slides.indices.forEach { i ->
+                    LinearProgressIndicator(
+                        // Read inside the lambda so each frame only redraws the bar
+                        // instead of recomposing the whole story.
+                        progress = {
+                            when {
+                                i < pager.settledPage -> 1f
+                                i == pager.settledPage -> progress.value
+                                else -> 0f
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)),
+                        color = chrome.accent,
+                        trackColor = chrome.text.copy(alpha = 0.18f),
+                        strokeCap = StrokeCap.Round,
+                        drawStopIndicator = {},
+                    )
                 }
-            } }
-        }
-
-        if (state.months.size > 1) {
-            item { SectionCard("MONTH BY MONTH") { MonthBars(state.months) } }
-        }
-    }
-}
-
-@Composable
-private fun HeroCard(state: WrappedUiState) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(ElectricMint, GradientTealStart, GradientTealEnd)))
-            .padding(22.dp),
-    ) {
-        Column {
-            Text("IN ${state.year} YOU SPENT", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp), color = Color.White.copy(alpha = 0.85f))
-            Spacer(Modifier.height(6.dp))
-            Text(Formatters.money(state.totalSpent), style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "across ${state.debitCount} payments" +
-                    if (state.totalReceived > 0) " · received ${Formatters.money(state.totalReceived)}" else "",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.9f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatCard(label: String, value: String, detail: String) {
-    SectionCard(label) {
-        Text(value, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
-        Spacer(Modifier.height(4.dp))
-        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(Modifier.padding(18.dp)) {
-            Text(title, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(10.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-private fun MonthBars(months: List<WrappedMonth>) {
-    val max = months.maxOf { it.total }.takeIf { it > 0 } ?: 1.0
-    Row(
-        modifier = Modifier.fillMaxWidth().height(120.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        months.forEach { m ->
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height((96 * (m.total / max)).coerceAtLeast(2.0).dp)
-                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                        .background(PinchTeal.copy(alpha = if (m.total == max) 1f else 0.45f)),
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    m.month.month.getDisplayName(TextStyle.NARROW, Locale.ENGLISH),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("pinch wrapped", color = chrome.text, style = MaterialTheme.typography.titleSmall.copy(fontFamily = DisplayFont, fontWeight = FontWeight.Bold))
+                IconButton(onClick = onBack) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = chrome.text) }
             }
         }
     }
 }
 
-private fun monthName(m: WrappedMonth): String =
-    m.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+private class Slide(val colors: SlideColors, val content: @Composable (active: Boolean) -> Unit)
 
-private fun shareText(s: WrappedUiState): String = buildString {
-    append("My ${s.year} Money Wrapped 💸\n")
-    append("Spent ${Formatters.money(s.totalSpent)} across ${s.debitCount} payments\n")
-    s.topCategories.firstOrNull()?.let { append("Top category: ${it.categoryName}\n") }
-    s.biggestMonth?.let { append("Biggest month: ${monthName(it)}\n") }
-    append("\nTracked automatically with Pinch: https://play.google.com/store/apps/details?id=com.sailesh.pinch")
+/** Soft brand-coloured glows behind each slide, echoing the hero card on Home. */
+private fun DrawScope.drawBackdrop(c: SlideColors) {
+    val top = Offset(size.width * 0.95f, size.height * 0.12f)
+    val bottom = Offset(size.width * 0.02f, size.height * 0.95f)
+    val r = size.width * 0.75f
+    val glow = c.accent.copy(alpha = if (c.isLight) 0.14f else 0.28f)
+    drawCircle(Brush.radialGradient(listOf(glow, Color.Transparent), top, r), r, top)
+    drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = glow.alpha * 0.7f), Color.Transparent), bottom, r), r, bottom)
+}
+
+/** Keeps the clock and battery readable on dark slides; restores the app's setting on exit. */
+@Composable
+private fun StatusBarIcons(darkIcons: Boolean) {
+    val view = LocalView.current
+    val window = view.context.findActivity()?.window ?: return
+    val controller = remember(window, view) { WindowCompat.getInsetsController(window, view) }
+    val original = remember(controller) { controller.isAppearanceLightStatusBars }
+    SideEffect { controller.isAppearanceLightStatusBars = darkIcons }
+    DisposableEffect(controller) { onDispose { controller.isAppearanceLightStatusBars = original } }
+}
+
+@Composable
+private fun SummarySlide(year: Int, s: WrappedStats, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val layer = rememberGraphicsLayer()
+
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The card itself is what gets shared as an image.
+        SummaryCard(
+            year,
+            s,
+            Modifier.drawWithContent {
+                layer.record { this@drawWithContent.drawContent() }
+                drawLayer(layer)
+            },
+        )
+
+        Spacer(Modifier.height(24.dp))
+        Button(
+            onClick = {
+                scope.launch {
+                    try {
+                        val bitmap = layer.toImageBitmap().asAndroidBitmap()
+                        val uri = withContext(Dispatchers.IO) {
+                            val dir = File(context.cacheDir, "share").apply { mkdirs() }
+                            val file = File(dir, "pinch_wrapped_$year.png")
+                            file.outputStream().use {
+                                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) { "PNG write failed" }
+                            }
+                            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                        }
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/png"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(
+                                Intent.EXTRA_TEXT,
+                                "My $year money wrapped, tracked with Pinch: https://play.google.com/store/apps/details?id=com.sailesh.pinch",
+                            )
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(send, "Share your Wrapped"))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("WrappedScreen", "Sharing the Wrapped card failed", e)
+                        Toast.makeText(context, "Couldn't share right now. Check your free storage.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(containerColor = ElectricMint, contentColor = DarkTealSurface),
+        ) {
+            Icon(Icons.Filled.IosShare, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Share my Wrapped", fontWeight = FontWeight.Bold)
+        }
+        TextButton(onClick = onDone) { Text("Done", color = Color.White) }
+    }
 }

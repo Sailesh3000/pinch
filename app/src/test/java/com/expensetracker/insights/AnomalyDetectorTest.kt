@@ -25,10 +25,6 @@ class AnomalyDetectorTest {
         override suspend fun debitCountBetween(start: Long, end: Long) = 0
         override suspend fun maxDebitBetween(start: Long, end: Long) = 0.0
 
-        override suspend fun monthlyTotalsBetween(start: Long, end: Long) =
-            emptyList<com.expensetracker.core.database.dao.TransactionDao.MonthlySpend>()
-        override suspend fun largestDebitBetween(start: Long, end: Long):
-            com.expensetracker.core.database.dao.TransactionDao.LargestDebit? = null
         override suspend fun yearsWithData() = emptyList<Int>()
 
         // Stubs
@@ -48,9 +44,7 @@ class AnomalyDetectorTest {
         override suspend fun markMerged(dedupHash: String) {}
         override suspend fun topCategoriesForMerchant(merchant: String, limit: Int) = emptyList<com.expensetracker.core.database.entity.CategoryEntity>()
         override suspend fun topMerchants(start: Long, end: Long, limit: Int) = emptyList<TransactionDao.TopMerchantRow>()
-        override suspend fun confidenceStats(start: Long, end: Long) = TransactionDao.ConfidenceStats(0, 0)
-        override suspend fun monthlySpendTrend(limit: Int) = emptyList<TransactionDao.MonthlySpend>()
-        override suspend fun potentialRecurringMerchants() = emptyList<com.expensetracker.core.database.dao.RecurringMerchantRow>()
+        override suspend fun repeatMerchantPayments() = emptyList<com.expensetracker.core.database.dao.MerchantPayment>()
         override suspend fun autoResolveExpired(cutoffMillis: Long) = 0
         override suspend fun getAllOnce() = emptyList<com.expensetracker.core.database.dao.TransactionWithCategory>()
         override suspend fun deleteAll() {}

@@ -17,3 +17,7 @@ keystore.properties
 # On-device AI model — large binary, fetched from HuggingFace, never committed
 aimodel/src/main/assets/*.litertlm
 aimodel/build/
+
+# Exported AI chat logs
+chat_transcript.md
+claude_chat.jsonl

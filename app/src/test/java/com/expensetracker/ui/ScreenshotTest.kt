@@ -164,7 +164,7 @@ class ScreenshotTest {
         val txnDao = FakeTransactionDao()
         return InsightsViewModel(
             transactionDao = txnDao,
-            transactionRepository = TransactionRepository(txnDao),
+            categoryDao = FakeCategoryDao(),
             subscriptionDetector = SubscriptionDetector(),
             narrativeGenerator = NarrativeGenerator(
                 ExtractorChain(UnavailableNanoExtractor(), DeterministicRegexExtractor()),

@@ -59,6 +59,16 @@ class HomeViewModel @Inject constructor(
                 deepLinkCoordinator.consume()
             }
         }
+        // A custom category can be deleted while Home is filtered by it; fall
+        // back to "All" instead of showing an empty feed.
+        viewModelScope.launch {
+            categoryRepository.observeAll().collect { categories ->
+                val selected = selectedCategoryId.value
+                if (selected != null && categories.none { it.id == selected }) {
+                    selectedCategoryId.value = null
+                }
+            }
+        }
     }
 
     private suspend fun applyDeepLink(request: DeepLinkCoordinator.Request) {

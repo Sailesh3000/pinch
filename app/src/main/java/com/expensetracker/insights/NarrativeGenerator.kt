@@ -58,18 +58,20 @@ class NarrativeGenerator(
     }
 
     internal fun buildSummaryPrompt(facts: SpendingFacts): String {
+        val factLines = listOfNotNull(
+            facts.rise?.let { "Biggest rise since ${facts.previousMonth}: ${it.categoryName}, up ${it.amount}" },
+            facts.fall?.let { "Biggest drop since ${facts.previousMonth}: ${it.categoryName}, down ${it.amount}" },
+            "Top category: ${facts.topCategoryName} (${facts.topCategoryAmount})",
+            "Daily average: ${facts.dailyAverage}",
+        ).joinToString("\n") { "            - $it" }
         return """
-            You are a friendly financial assistant. Using ONLY the facts below, write a 2-sentence
-            conversational summary of this month's spending. Do NOT perform any calculations.
-            Use the exact numbers provided. Be concise and natural.
+            You are a friendly financial assistant. Using ONLY the facts below, write 1 or 2 short
+            sentences on what changed in this month's spending. The amounts are already shown beside
+            your text, so name the categories without repeating figures. Do NOT perform any calculations.
+            If you mention a number, use the exact numbers provided. Be concise and natural.
 
             FACTS:
-            - Total spent this month: ${facts.currentSpend}
-            - vs last month: ${facts.deltaDescription}
-            - Number of transactions: ${facts.transactionCount}
-            - Top category: ${facts.topCategoryName} (${facts.topCategoryAmount})
-            - Top merchant: ${facts.topMerchantName} (${facts.topMerchantAmount}, ${facts.topMerchantCount} times)
-            - Daily average: ${facts.dailyAverage}
+$factLines
         """.trimIndent()
     }
 
@@ -85,26 +87,11 @@ class NarrativeGenerator(
     }
 
     private fun parseNarrative(raw: String, facts: SpendingFacts): NarrativeResult {
-        // Extract claims that can be deep-linked
-        val claims = mutableListOf<NarrativeClaim>()
-
-        // Find merchant mentions
-        if (raw.contains(facts.topMerchantName, ignoreCase = true)) {
-            claims.add(NarrativeClaim(
-                text = facts.topMerchantName,
-                deepLinkType = DeepLinkType.MERCHANT,
-                filterValue = facts.topMerchantName,
-            ))
-        }
-
-        // Find category mentions
-        if (raw.contains(facts.topCategoryName, ignoreCase = true)) {
-            claims.add(NarrativeClaim(
-                text = facts.topCategoryName,
-                deepLinkType = DeepLinkType.CATEGORY,
-                filterValue = facts.topCategoryName,
-            ))
-        }
+        // Categories the text mentions, so they can be highlighted.
+        val claims = listOfNotNull(facts.rise?.categoryName, facts.fall?.categoryName, facts.topCategoryName)
+            .distinct()
+            .filter { raw.contains(it, ignoreCase = true) }
+            .map { NarrativeClaim(text = it, deepLinkType = DeepLinkType.CATEGORY, filterValue = it) }
 
         return NarrativeResult(
             narrative = raw.trim().take(280),
@@ -127,12 +114,14 @@ class NarrativeGenerator(
     }
 
     private fun fallbackSummary(facts: SpendingFacts): String {
-        return buildString {
-            append("You spent ${facts.currentSpend} this month across ${facts.transactionCount} transactions")
-            if (facts.deltaDescription.isNotEmpty()) {
-                append(", ${facts.deltaDescription} vs last month")
-            }
-            append(". ${facts.topMerchantName} was your biggest expense at ${facts.topMerchantAmount}.")
+        val rise = facts.rise?.categoryName
+        val fall = facts.fall?.categoryName
+        val since = facts.previousMonth
+        return when {
+            rise != null && fall != null -> "$rise is up the most since $since, while $fall has eased off."
+            rise != null -> "$rise is up the most since $since."
+            fall != null -> "$fall has eased off the most since $since."
+            else -> "${facts.topCategoryName} leads so far, and you're averaging ${facts.dailyAverage} a day."
         }
     }
 
@@ -151,17 +140,17 @@ class NarrativeGenerator(
 
 @Serializable
 data class SpendingFacts(
-    val currentSpend: String,
-    val previousSpend: String,
-    val deltaDescription: String,
-    val transactionCount: Int,
+    val previousMonth: String,
+    val rise: CategoryChange?,
+    val fall: CategoryChange?,
     val topCategoryName: String,
     val topCategoryAmount: String,
-    val topMerchantName: String,
-    val topMerchantAmount: String,
-    val topMerchantCount: Int,
     val dailyAverage: String,
 )
+
+/** [amount] is already formatted and unsigned. */
+@Serializable
+data class CategoryChange(val categoryName: String, val amount: String)
 
 data class NarrativeResult(
     val narrative: String,

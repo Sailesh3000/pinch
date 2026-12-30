@@ -137,7 +137,9 @@ class DebugPipelineReceiver : BroadcastReceiver() {
                 repeat(perMonth) {
                     val raw = range.first + rnd.nextDouble() * (range.second - range.first)
                     val amount = Math.round(raw * (if (range.first == range.second) 1.0 else boost)).toDouble()
-                    insert(amount, "DEBIT", merchant, cat(category), ts(1 + rnd.nextInt(lastDay)))
+                    // Fixed-price items (rent, subscriptions) land on the same day each month.
+                    val day = if (range.first == range.second) 2 + Math.floorMod(merchant.hashCode(), 25) else 1 + rnd.nextInt(lastDay)
+                    insert(amount, "DEBIT", merchant, cat(category), ts(day))
                     count++
                 }
             }

@@ -1,6 +1,7 @@
 package com.expensetracker.core.common
 
-import java.text.NumberFormat
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -8,13 +9,13 @@ import java.util.Locale
 
 object Formatters {
 
-    private val moneyFormat: NumberFormat = NumberFormat.getNumberInstance(Locale.US).apply {
-        minimumFractionDigits = 2
-        maximumFractionDigits = 2
-    }
+    /** "₹1,24,050.50" — deterministic formatting only, never arithmetic. */
+    fun money(amount: Double, currency: String = "INR"): String = format(amount, currency, decimals = 2)
 
-    /** "₹1,240.50" — deterministic formatting only, never arithmetic. */
-    fun money(amount: Double, currency: String = "INR"): String {
+    /** "₹1,24,051" — for summaries, where paise are noise. */
+    fun moneyWhole(amount: Double, currency: String = "INR"): String = format(amount, currency, decimals = 0)
+
+    private fun format(amount: Double, currency: String, decimals: Int): String {
         val symbol = when (currency) {
             "USD" -> "$"
             "EUR" -> "€"
@@ -22,7 +23,19 @@ object Formatters {
             "INR" -> "₹"
             else -> "${currency} "
         }
-        return symbol + moneyFormat.format(amount)
+        val plain = BigDecimal.valueOf(amount).setScale(decimals, RoundingMode.HALF_UP).toPlainString()
+        val sign = if (plain.startsWith("-")) "-" else ""
+        val digits = plain.removePrefix("-").substringBefore('.')
+        val fraction = plain.substringAfter('.', "")
+        val grouped = group(digits, laterGroups = if (currency == "INR") 2 else 3)
+        return symbol + sign + grouped + if (fraction.isEmpty()) "" else ".$fraction"
+    }
+
+    /** Last three digits together, then groups of [laterGroups]: 2 for lakh and crore, 3 elsewhere. */
+    private fun group(digits: String, laterGroups: Int): String {
+        if (digits.length <= 3) return digits
+        val head = digits.dropLast(3).reversed().chunked(laterGroups).joinToString(",").reversed()
+        return "$head,${digits.takeLast(3)}"
     }
 
     fun moneySigned(amount: Double, currency: String = "INR"): String =

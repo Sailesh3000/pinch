@@ -20,17 +20,13 @@ import org.junit.Test
 class ZeroArithmeticPromptGuardTest {
 
     private val facts = SpendingFacts(
-        currentSpend = "₹14,200.00",
-        previousSpend = "₹10,750.00",
-        deltaDescription = "up ₹3,450.00 (+32.1%)",
-        transactionCount = 8,
-        topCategoryName = "Food & Dining",
-        topCategoryAmount = "₹5,300.00",
-        topMerchantName = "Swiggy",
-        topMerchantAmount = "₹3,900.00",
-        topMerchantCount = 6,
-        dailyAverage = "₹458.06",
-    )
+            previousMonth = "November",
+            rise = CategoryChange("Shopping", "₹3,900.00"),
+            fall = CategoryChange("Groceries", "₹1,100.00"),
+            topCategoryName = "Food & Dining",
+            topCategoryAmount = "₹5,300.00",
+            dailyAverage = "₹458.06",
+        )
 
     // Words that would instruct the model to do math. Bare operator symbols are
     // intentionally absent — hyphens in prose ("2-sentence") are not arithmetic.
@@ -50,11 +46,11 @@ class ZeroArithmeticPromptGuardTest {
     @Test
     fun `fact tokens inject the exact pre-computed strings`() {
         val prompt = generator.buildSummaryPrompt(facts)
-        assertTrue(prompt.contains("₹14,200.00"))
+        assertTrue(prompt.contains("₹5,300.00"))
         assertTrue(prompt.contains("₹3,900.00"))
-        assertTrue(prompt.contains("Swiggy"))
+        assertTrue(prompt.contains("Shopping"))
         assertTrue(prompt.contains("Food & Dining"))
-        assertTrue(prompt.contains("8"))
+        assertTrue(prompt.contains("₹1,100.00"))
     }
 
     @Test

@@ -59,6 +59,18 @@ class ClarificationActionReceiver : BroadcastReceiver() {
 
                 val existing = transactionDao.getById(transactionId) ?: return@launch
 
+                // Custom categories can be deleted while this notification is still
+                // showing. Don't file under a dead id: drop the stale notification
+                // and leave the payment in the Review queue.
+                if (db.categoryDao().getById(categoryId) == null) {
+                    Log.w(TAG, "Category $categoryId no longer exists; leaving txn=$transactionId in review")
+                    if (notificationId != -1) {
+                        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        nm.cancel(notificationId)
+                    }
+                    return@launch
+                }
+
                 // Step 1: update transaction
                 transactionDao.update(
                     existing.copy(
