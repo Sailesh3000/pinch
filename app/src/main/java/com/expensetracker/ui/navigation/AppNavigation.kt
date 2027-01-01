@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -132,6 +133,8 @@ fun MainScaffold() {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
+                                // Equal widths, so large text cannot squeeze out the last tab.
+                                .weight(1f)
                                 .clip(RoundedCornerShape(18.dp))
                                 .clickable(
                                     interactionSource = interactionSource,
@@ -145,7 +148,7 @@ fun MainScaffold() {
                                         restoreState = true
                                     }
                                 }
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                .padding(horizontal = 2.dp, vertical = 6.dp),
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -190,6 +193,8 @@ fun MainScaffold() {
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = destination.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     fontSize = 11.sp,

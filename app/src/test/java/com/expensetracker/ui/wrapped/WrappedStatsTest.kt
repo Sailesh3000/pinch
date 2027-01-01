@@ -55,6 +55,29 @@ class WrappedStatsTest {
     }
 
     @Test
+    fun `a full month without payments is the calmest`() {
+        val s = stats(
+            listOf(
+                debit(LocalDate.of(2026, 7, 20), 50.0),
+                debit(LocalDate.of(2026, 8, 5), 30_000.0),
+                debit(LocalDate.of(2026, 10, 5), 20_000.0),
+            ),
+            today = LocalDate.of(2026, 11, 2),
+        )
+        assertEquals(Month.SEPTEMBER, s.calmestMonth?.month?.month)
+        assertEquals(0.0, s.calmestMonth!!.total, 0.0)
+    }
+
+    @Test
+    fun `calmest month ignores untracked months and the running one`() {
+        val s = stats(
+            listOf(debit(LocalDate.of(2026, 9, 20)), debit(LocalDate.of(2026, 10, 5), 900.0)),
+            today = LocalDate.of(2026, 11, 2),
+        )
+        assertNull(s.calmestMonth)
+    }
+
+    @Test
     fun `unknown merchant is never the top place`() {
         val day = LocalDate.of(2026, 5, 1)
         val s = stats(List(5) { debit(day, 900.0, UNKNOWN_MERCHANT) } + debit(day), today = day)

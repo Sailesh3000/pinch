@@ -1,5 +1,7 @@
 package com.expensetracker.ui.home
 
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.expensetracker.core.database.entity.TransactionEntity
@@ -19,7 +21,6 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -46,6 +47,7 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
+    private val searchTextState = mutableStateOf("")
     private val selectedCategoryId = MutableStateFlow<Long?>(null)
 
     init {
@@ -75,10 +77,10 @@ class HomeViewModel @Inject constructor(
         when (request.type) {
             DeepLinkType.MERCHANT -> {
                 selectedCategoryId.value = null
-                searchQuery.value = request.value
+                setSearchQuery(request.value)
             }
             DeepLinkType.CATEGORY -> {
-                searchQuery.value = ""
+                setSearchQuery("")
                 selectedCategoryId.value = categoryRepository.getByName(request.value)?.id
             }
             // Home filters by merchant text and category only; there is no
@@ -92,8 +94,10 @@ class HomeViewModel @Inject constructor(
      * Raw text of the search field. The TextField binds to this directly:
      * routing keystrokes through the combined [uiState] (which waits on a DB
      * query) lags the field behind the IME, dropping characters mid-typing.
+     * Compose state rather than a flow, because even collecting a flow is late
+     * enough for fast typing to land out of order.
      */
-    val searchText: StateFlow<String> = searchQuery.asStateFlow()
+    val searchText: State<String> get() = searchTextState
 
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<HomeUiState> = combine(
@@ -126,6 +130,7 @@ class HomeViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun setSearchQuery(query: String) {
+        searchTextState.value = query
         searchQuery.value = query
     }
 

@@ -173,11 +173,15 @@ class WrappedViewModel @Inject constructor(
 
             val wildest = months.maxByOrNull { it.total }
             // "Calmest" only compares full months: not the one still running, nor a
-            // first month that tracking started partway through.
-            val calmest = months.filter { m ->
-                m.month != YearMonth.from(today) &&
-                    !(m.month == YearMonth.from(firstDay) && firstDay.dayOfMonth > 1)
-            }.minByOrNull { it.total }?.takeIf { it != wildest }
+            // first month that tracking started partway through. A full month without a
+            // single payment counts, at zero.
+            val totals = months.associate { it.month to it.total }
+            val firstFull = YearMonth.from(firstDay).let { if (firstDay.dayOfMonth > 1) it.plusMonths(1) else it }
+            val calmest = generateSequence(firstFull) { it.plusMonths(1) }
+                .takeWhile { it <= YearMonth.from(lastDay) }
+                .filter { it != YearMonth.from(today) }
+                .map { MonthTotal(it, totals[it] ?: 0.0) }
+                .minByOrNull { it.total }?.takeIf { it != wildest }
 
             val splurge = debits.maxBy { it.amount }
 

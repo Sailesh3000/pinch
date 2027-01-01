@@ -10,8 +10,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +30,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +61,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +79,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -96,7 +103,7 @@ import com.expensetracker.ui.theme.MonoFont
 import com.expensetracker.ui.theme.PinchTeal
 import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
@@ -105,7 +112,7 @@ fun HomeScreen(
     onOpenWrapped: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val searchText by viewModel.searchText.collectAsStateWithLifecycle()
+    val searchText by viewModel.searchText
     var selectedTransaction by remember { mutableStateOf<Transaction?>(null) }
     var showManualEntry by remember { mutableStateOf(false) }
 
@@ -126,76 +133,64 @@ fun HomeScreen(
             }
         },
     ) { innerPadding ->
-        Column(
+        val groups = remember(uiState.transactions) {
+            uiState.transactions.groupBy { Formatters.dayGroupLabel(it.timestamp) }
+        }
+        val listState = rememberLazyListState()
+        // Title and month card, plus the Wrapped banner when there is one.
+        val searchIndex = if (wrappedYear != null) 3 else 2
+        // A new filter starts from its first result, not from wherever the old list was scrolled.
+        // Keyed on the results, which arrive a moment after the filter itself changes.
+        val filter = uiState.searchQuery.trim() to uiState.selectedCategoryId
+        var shownFilter by remember { mutableStateOf(filter) }
+        LaunchedEffect(groups) {
+            if (filter == shownFilter) return@LaunchedEffect
+            shownFilter = filter
+            val scrolledPastSearch = listState.firstVisibleItemIndex > searchIndex ||
+                (listState.firstVisibleItemIndex == searchIndex && listState.firstVisibleItemScrollOffset > 0)
+            if (scrolledPastSearch) listState.scrollToItem(searchIndex)
+        }
+
+        // One scrolling page: everything above the transactions moves away, so the list
+        // gets the whole screen. Only search and the category chips stay pinned.
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(innerPadding),
+            contentPadding = PaddingValues(bottom = 80.dp),
         ) {
-            // Branded Top Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Text(
-                        text = "pinch",
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.8).sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "spending, sorted.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
+            item(key = "title") { HomeTitle() }
             if (wrappedYear != null) {
-                WrappedBanner(wrappedYear, onOpen = onOpenWrapped)
+                item(key = "wrapped") { WrappedBanner(wrappedYear, onOpen = onOpenWrapped) }
             }
-
-            // Month Summary Card
-            MonthSummaryHeader(summary = uiState.monthSummary)
-
-            // Search and Category Filter
-            SearchAndFilterBar(
-                query = searchText,
-                onQueryChange = viewModel::setSearchQuery,
-                categories = uiState.categories,
-                selectedCategoryId = uiState.selectedCategoryId,
-                onCategorySelect = viewModel::setCategoryFilter,
-            )
-
-            // Content Area
+            item(key = "month") { MonthSummaryHeader(summary = uiState.monthSummary) }
+            stickyHeader(key = "search") {
+                SearchAndFilterBar(
+                    query = searchText,
+                    onQueryChange = viewModel::setSearchQuery,
+                    categories = uiState.categories,
+                    selectedCategoryId = uiState.selectedCategoryId,
+                    onCategorySelect = viewModel::setCategoryFilter,
+                )
+            }
             when {
-                uiState.isLoading -> {
+                uiState.isLoading -> item(key = "loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .padding(vertical = 56.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         CircularProgressIndicator(color = PinchTeal)
                     }
                 }
-                uiState.transactions.isEmpty() -> {
+                uiState.transactions.isEmpty() -> item(key = "empty") {
                     EmptyState(
                         isFiltered = uiState.searchQuery.isNotBlank() || uiState.selectedCategoryId != null
                     )
                 }
-                else -> {
-                    TransactionFeed(
-                        transactions = uiState.transactions,
-                        onTransactionClick = { selectedTransaction = it },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                else -> transactionFeed(groups, onTransactionClick = { selectedTransaction = it })
             }
         }
     }
@@ -230,8 +225,27 @@ fun HomeScreen(
     }
 }
 
+@Composable
+private fun HomeTitle() {
+    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Text(
+            text = "pinch",
+            style = MaterialTheme.typography.headlineLarge.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.8).sp,
+            ),
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            text = "spending, sorted.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /**
- * Slim announcement above the month card; dark so it stands apart from the teal hero.
+ * One-line announcement above the month card; dark so it stands apart from the teal hero.
  * A mint light circles the edge while the glow breathes. The animated values are read
  * only while drawing, so the banner never recomposes for them.
  */
@@ -253,7 +267,7 @@ private fun WrappedBanner(year: Int, onOpen: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)
             .drawBehind {
                 // Soft halo: stacked translucent outlines, since blur needs Android 12.
                 val step = 2.dp.toPx()
@@ -292,7 +306,7 @@ private fun WrappedBanner(year: Int, onOpen: () -> Unit) {
                 }
             }
             .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = ElectricMint, modifier = Modifier.size(22.dp).graphicsLayer {
@@ -301,18 +315,12 @@ private fun WrappedBanner(year: Int, onOpen: () -> Unit) {
             scaleY = scale
         })
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Your $year Wrapped is here",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-            )
-            Text(
-                text = "See your year in money",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.8f),
-            )
-        }
+        Text(
+            text = "Your $year Wrapped is here",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = Color.White,
+            modifier = Modifier.weight(1f),
+        )
         Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.8f))
     }
 }
@@ -445,7 +453,15 @@ private fun SearchAndFilterBar(
     selectedCategoryId: Long?,
     onCategorySelect: (Long?) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            // Rows scroll underneath while this is pinned: hide them, and keep taps
+            // in the gaps from reaching them.
+            .background(MaterialTheme.colorScheme.background)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
         // Pill-shaped search bar
         OutlinedTextField(
             value = query,
@@ -455,6 +471,8 @@ private fun SearchAndFilterBar(
             placeholder = {
                 Text(
                     "Search transactions or payees...",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
@@ -543,51 +561,41 @@ private fun SearchAndFilterBar(
     }
 }
 
-@Composable
-private fun TransactionFeed(
-    transactions: List<Transaction>,
+private fun LazyListScope.transactionFeed(
+    groups: Map<String, List<Transaction>>,
     onTransactionClick: (Transaction) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val groups = transactions.groupBy { transaction ->
-        Formatters.dayGroupLabel(transaction.timestamp)
-    }
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 80.dp),
-    ) {
-        groups.forEach { (label, groupedTransactions) ->
-            item(key = "header_$label") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = label.uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    HorizontalDivider(
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
-                }
-            }
-            items(
-                items = groupedTransactions,
-                key = { it.id },
-            ) { transaction ->
-                TransactionRow(
-                    transaction = transaction,
-                    onClick = { onTransactionClick(transaction) },
+    groups.forEach { (label, groupedTransactions) ->
+        item(key = "header_$label") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 )
             }
+        }
+        items(
+            items = groupedTransactions,
+            key = { it.id },
+        ) { transaction ->
+            TransactionRow(
+                transaction = transaction,
+                onClick = { onTransactionClick(transaction) },
+            )
         }
     }
 }

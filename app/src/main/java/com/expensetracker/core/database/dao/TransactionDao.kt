@@ -282,11 +282,12 @@ interface TransactionDao {
     )
     suspend fun maxDebitBetween(start: Long, end: Long): Double
 
-    /** Calendar years (local time) that contain at least one transaction, newest first. */
+    /** Calendar years (local time) that contain at least one debit, newest first. */
     @Query(
         """
         SELECT DISTINCT CAST(strftime('%Y', timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) AS yr
         FROM transactions
+        WHERE txn_type = 'DEBIT'
         ORDER BY yr DESC
         """
     )
